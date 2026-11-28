@@ -1,6 +1,15 @@
 # RGB MoCap: agent operating and development guide
 
-This guide is for agents helping users operate or modify RGB MoCap. It describes the Git/CMD version. User requests and newer verified behavior take precedence over historical benchmarks. The English GUI is the supported user interface; do not assume a general command-line inference or retargeting API exists. Avoid asking for the user's videos or model weights if the existing local project is sufficient.
+This guide is for agents helping users operate or modify RGB MoCap. It describes the Git/CMD version. User requests and newer verified behavior take precedence over historical benchmarks. The Windows distribution offers the English desktop interface and a command line for automation. Avoid asking for the user's videos or model weights if the existing local project is sufficient.
+
+See the [command-line guide](CLI.md) for offline models, export formats,
+project and model management, face capture, retargeting, preview rendering,
+streaming, PEAR sampling and batch jobs. The CLI uses the same installed
+runtimes and installation lock as the desktop. Keep worker arguments, event
+order and saved state in sync in `mocap/workflow_jobs.py` and
+`mocap/offline_jobs.py`. The latter builds requests for GEM-X, MAMMA and
+PromptHMR. Keep Qt viewport rendering in the preview helper. Do not introduce
+GUI dependencies into model workers or change their numerical defaults.
 
 ## Start and update
 
@@ -58,6 +67,17 @@ precision limits, use the [measured comparison table](PERFORMANCE.md#flowhmr-que
 Keep warm generator measurements separate from fresh feature jobs and the
 additional HaMeR child pass. HaMeR is an optional finger-accuracy refinement,
 not a guarantee of better results for every video.
+
+FlowHMR moving-camera estimation and automatic MAMMA calibration expose
+**VGGT-Ω OPT**, on by default. `mocap/vggt_camera_opt.py` uses BF16 and PyTorch
+SDPA with the same checkpoint and input samples. Keep the standard path
+available for an explicit opt-out and GPUs without native CUDA BF16. Camera
+receipts distinguish the active inference mode. PEAR alignment uses VGGT depth
+and stays on its separate path. The option needs no additional packages.
+**Resource Mode > Low Memory** can be combined with either VGGT mode. It
+offloads transformer blocks while keeping the selected precision and samples.
+Use the paired camera-stage measurements when describing VRAM savings.
+[VGGT OPT measurements in both resource modes](PERFORMANCE.md#vggt-camera-memory-with-opt)
 
 ## Models and model files
 
@@ -394,6 +414,20 @@ notices. Existing saved previews are not automatically replaced; use Apply
 Correction to recompute without inference. See the v9 measurements and limits
 in [validation](VALIDATION.md#contact-correction-v9-coherent-root-and-swing-transitions-2026-10-30).
 
+### Treadmill and walking-pad root motion
+
+FlowHMR and ExMR use the sequence of body observations to estimate root
+velocity. A visible gait on a moving belt can produce forward travel even
+when the performer remains in roughly the same place in the camera view.
+FlowHMR's **Static Camera** mode skips VGGT-Omega and continues to infer root
+motion. Preserve that behavior when changing camera inputs or contact correction.
+
+The walking-pad and sprint examples were verified with FlowHMR. The original
+reconstruction already contains the forward travel. When investigating a
+report, compare the original and corrected trajectories and record the selected
+camera mode. Use independently measured belt speed to assess speed accuracy.
+See [the sample previews and measurements](USER_GUIDE.md#treadmill-and-walking-pad-motion).
+
 ### Preview-video export
 
 **File > Export Preview...** saves one MP4 pairing the selected input-camera
@@ -410,7 +444,8 @@ off the GUI thread with a one-frame handoff, bounded FFmpeg logs and existing
 FFmpeg. Keep the window/viewport geometry fixed during capture, reject changing
 input generations and atomically replace only a finished destination. Cancel
 and window close must reap the encoder before destroying its QThread. Keep test
-projects, input media and output videos outside the public source package.
+projects and ordinary input and output media outside the public source package.
+Register approved documentation samples in `installer/source-resources.json`.
 
 ### Blender bone streaming
 
@@ -424,7 +459,8 @@ See the [installation steps and controls](USER_GUIDE.md#stream-bones-to-blender)
 
 RGB MoCap Connect 0.5.0 supports MetaHuman and UE5 mannequin targets. The
 [Unreal installation and controls guide](UNREAL_LIVE_LINK.md) covers both
-connection types. The main README links to the 0.5.0 Win64 receiver ZIP.
+connection types. The main README links to the prebuilt Windows receiver
+and sender bundles for stock UE 5.6.1, 5.7.4 and 5.8.4.
 The inline
 [MetaHuman streaming demo](../README.md#unreal-engine-metahuman-live-streaming)
 lives under Sample videos. Use the [plugin guide](../unreal_plugin/RGBMoCapMetaHuman/README.md)
@@ -442,28 +478,31 @@ the target's original animation and preview tick settings.
 
 Stream target 2 is Unreal Live Link. Target 0 is None and target 1 is Blender.
 Keep PEAR excluded.
-`Setup_UnrealStream.cmd` / `tools/setup_unreal_stream.py` build the source in
-`developer-build/unreal-live-link` against the user's installed UE 5.7+ and
-verify commandlet startup before keeping a receipt in `runtime_unreal_stream`.
-They do not modify the shared inference registry or distribute engine binaries.
+`Setup_UnrealStream.cmd` / `tools/setup_unreal_stream.py` verify commandlet
+startup before keeping a receipt in `runtime_unreal_stream`. Verify that the
+normal `install.cmd` runtime exists and close RGB MoCap before either route.
 
-Before running it, verify the normal `install.cmd` runtime exists, close RGB
-MoCap and check Unreal plus Visual Studio 2022 **Desktop development with C++**
-(MSVC toolchain and Windows SDK). Do not infer compiler readiness merely from
-an installed Unreal editor. The prebuilt MetaHuman Connect receiver targets
-stock UE 5.7.4; use the receiving project's matching engine for sender setup.
-From the app root, run `.\Setup_UnrealStream.cmd` in PowerShell (or
-`Setup_UnrealStream.cmd` in CMD). For a custom/multiple-engine installation use
-`.\Setup_UnrealStream.cmd --engine "D:\Epic Games\UE_5.7"`; the argument is the
-installation root containing `Engine`, not the project or executable. Automatic
-discovery only checks the standard `Program Files\Epic Games\UE_5.*` location.
+- Run `.\Setup_UnrealStream.cmd --prebuilt <sender.zip>` in PowerShell with the
+  inner sender ZIP from the [matching bundle](UNREAL_LIVE_LINK.md#prebuilt-downloads).
+  Setup selects the exact Epic Launcher Win64 version and BuildId. It checks the
+  archive hashes and the app's sender source identity before starting the provider.
+- Run `.\Setup_UnrealStream.cmd` to build the module in
+  `developer-build/unreal-live-link` against the user's installed UE 5.6+.
+  Check Visual Studio **Desktop development with C++**, MSVC and the Windows SDK
+  for this route. In CMD, omit the leading `.\` from either command.
 
-Read the exit status and the **Live Link support built** completion line; the
+Match the receiver to the project's engine BuildId. Use `--engine` to specify
+the Unreal installation root containing `Engine` for a custom install path.
+Automatic discovery checks `Program Files\Epic Games\UE_5.*`. The last
+successful setup selects the app's active sender.
+
+Read the exit status and the **Live Link support is ready** completion line. The
 wrapper's final pause is not proof of success. Setup verifies the actual local
 provider handshake before accepting its receipt. On failure, resolve the stated
 runtime/compiler/engine error and retry; preserve user projects and previous
-receipts, and redact logs before sharing. Reopen the app after success. Rebuild
-after provider source or engine changes; this is not a per-session step.
+receipts, and redact logs before sharing. Reopen the app after success. Rerun
+setup with a corresponding build or sender ZIP after provider source or engine
+changes.
 `install.cmd`/`update.cmd` do not run this optional setup, and installing the
 receiver ZIP does not replace it. See [Prepare once](UNREAL_LIVE_LINK.md#prepare-once).
 
@@ -707,13 +746,19 @@ MAMMA currently bounds the common trim to 1800 frames/eight people; geometry
 baking must not accumulate whole mesh sequences in RAM. No new inference,
 runtime dependency, source motion or contact change is part of export.
 
+**File > Settings...** stores `ui_theme` and `ui_scale` in the installation-local
+`config/local.json`. Dark and 100% are the defaults. The app updates the
+Qt palette, fonts, widget styles, and timeline geometry when the user clicks
+**OK**. The system display scale still applies.
+
 ## Character retargeting and export
 
 - **File > Import Character...** accepts Mixamo-style FBX, VRM and PMX, and adds the character in rest pose below people. Up to eight characters per project are supported.
 - Right-click the character and choose **Retarget > [source person]**. Review via timeline; row checkboxes control visibility. Custom bone mapping is not implemented. Unsupported or incomplete mappings must not be silently relabeled.
 - The source's applied contact timings are used. **Apply Correction** refreshes linked characters; after other source changes retarget again. Targets that cannot be reached do not cause bone stretching. Different limb lengths can change travel distance, and editing may be required in a 3D tool.
 - **Export Character...** offers FBX with or without character mesh, and VMD for PMX characters. VMD is sampled at 30 fps for the same PMX model; facial motion and hair/clothing physics are not generated. Character FBX preserves its imported rest hierarchy and keys body bones, not the armature object. The character viewport uses original-resolution base-color textures with simplified lighting. Texture caches are prepared off the GUI thread, independently of motion; existing characters prepare them on first display.
-- A separate Blender runtime is used for character import, rig evaluation and baking/export; the user need not open Blender for the app workflow. Preserve upstream licenses and the bundled Blender environment. See [character retargeting](USER_GUIDE.md#character-retargeting) and [FBX/Blender](USER_GUIDE.md#fbx-and-blender).
+- A separate Blender runtime is used for character import, rig evaluation and baking/export; the user need not open Blender for the app workflow. Mixamo FBX import uses Blender 4.5's `bpy.ops.wm.fbx_import` for both binary and ASCII files, including FBX 6.1. Preserve upstream licenses and the bundled Blender environment. See [character retargeting](USER_GUIDE.md#character-retargeting) and [FBX/Blender](USER_GUIDE.md#fbx-and-blender).
+- Mixamo FBX exports with a mesh map the existing Principled BSDF specular tint image to FBX `SpecularColor` during export. The legacy Blender importer restores the texture. The newer Blender importer may skip it in Blender-written FBX files.
 - MAMMA retargeting must use `mocap.mamma_body.body_path(project)`, including its actor-specific folded shape data. Never substitute the standard SMPL-X body used by ExMR/GVHMR, or require that extra model for a MAMMA-only workflow.
 
 ## Projects, state and protection
@@ -768,6 +813,23 @@ dialog's initial export controls, including the Blender controls in the source
 dialog. Preserve the current take selection and scope. Discard retained
 unavailable choices on reset and persist the restored preferences only when
 the dialog is accepted.
+
+`default_settings` holds the starting settings saved explicitly with **File > Save
+Settings as Default** and removed with **Reset Default Settings**. Each command
+lists the proposed values and updates local settings only after **OK**.
+`project_workspace_ui.DEFAULT_SETTINGS` maps the stored keys to the editor controls
+and display labels. Starting options include GVHMR add-ons, FlowHMR and ExMR
+options and camera rotation refinement, PromptHMR camera and interaction,
+correction mode/preset/locks, Track Face and Resource Mode. MainWindow startup
+and new single- or multi-camera inputs apply these preferences after the built-in
+resets. An explicit reset restores **Automatic** for the next clip alongside the
+other built-in values. Resource Mode stays local and is passed to workers as
+`RGB_MOCAP_COMPUTE_MODE`. Resource Safety has its own local preference.
+Trim, floor, pelvis offset, people counts and MAMMA calibration belong to the
+capture. In an existing project, restore saved result and camera view selections.
+Use local model defaults only for absent settings groups in models without a saved
+result. Track Face uses the local default when a project has no saved Track Face
+setting. PEAR live input follows its own controls.
 
 Use **Resource Mode > Automatic** by default. It keeps the fast path when the current GPU budget is sufficient and selects supported Low Memory paths per operation when needed. A supported fast operation that raises CUDA OOM is released and retried once in Low Memory. ExMR Low Memory uses CPU-first body/hand loading and converts Sapiens' existing FP16 layers before GPU transfer; ExMR body/hand batches stay 8. FlowHMR offloads SAM/VGGT blocks; MAMMA offloads VGGT camera blocks while retaining its pinned masks/landmark/fitting settings. GVHMR/add-ons retain adaptive image batches and full-context attention. The saved Automatic selection is not changed. Resource decisions and memory advice appear in the app Console and CMD. Model precision, frame count, resolution and iterations are not reduced. CPU loading/offloading can be slower and use more RAM; it is not a promise every clip will fit. Estimates select a path, never reject a job. With Resource Safety enabled, the desktop checks actual RAM and Windows allocation headroom every 0.5 seconds and stops workers when these become low. Preserve completed stages, genuine model limits and original motion. Do not rerun inference for operations that can use existing results.
 
@@ -1228,12 +1290,20 @@ frame, raw preservation, valid/held rejection, offset take timing, reset/reload,
 and TXT/Live Link Face CSV with Smooth Face both on and off.
 
 
-### Public Unreal receiver package
+### Public Unreal Live Link packages
 
 Authored receiver source is in unreal_plugin/RGBMoCapMetaHuman. The release ZIP
 is built by tools/package_unreal_plugin.py from that source and matching locally
-compiled modules. Require the exact supported UE build ID, source-byte identity,
-an explicit allowlist, archive CRC/SHA-256 and a clean extracted-package load.
+compiled modules. Pass `--engine-version` for the exact stock Win64 build
+(5.6.1, 5.7.4 or 5.8.4). The packager stamps the receiver descriptor for
+that engine series and requires the matching BuildId and C++ source bytes.
+Keep the explicit allowlist, archive CRC/SHA-256 and a clean extracted-package load.
+See the [receiver ZIP build steps](BUILD.md#rgb-mocap-connect-receiver-zip).
+Use [the sender packager](BUILD.md#rgb-mocap-prebuilt-sender-zip) to build the
+matching sender ZIP. Publish paired ZIPs and checksums through Releases.
+Exercise the exact public bundle in a clean app copy and Unreal project. Check
+that the sender startup authenticates, the editor loads the receiver, body,
+reference and face subjects connect, and the prebuilt sender invokes no UBT.
 No engine/MetaHuman assets, private diagnostic modules, PDBs, screenshots of
 private projects, personal paths, capture arrays or local logs belong in the
 source or package. Logical #line filenames keep authored assertion diagnostics

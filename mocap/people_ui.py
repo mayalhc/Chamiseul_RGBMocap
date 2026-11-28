@@ -206,29 +206,19 @@ class PeopleWorkspace:
 
     def apply_scene_correction(self,kind):
         """Rebuild all available actor/take corrections against one plane."""
-        from .motion_tools import RESULTS,result_sources,base_result,result_is_current
+        from .workflow_jobs import scene_correction_jobs
         options=self.selected_correction_options()
-        jobs=[]
-        skipped=[]
-        bases=result_sources(base_result(kind))
-        for person in self.people_state['people']:
-            for number,take in enumerate(person.get('takes',[]),1):
-                project=safe_child(self.people_root,take['project'])
-                available=all((project/RESULTS[base][0]).is_file() and result_is_current(project,base) for base in bases)
-                if not available:
-                    if person.get('checked'):
-                        skipped.append(f"{person['name']}, Take {number}")
-                    continue
-                # A group-wide apply uses these settings for every take, so each
-                # take's saved options must match what the GUI is showing.
-                try:
-                    path=project/'project.json';saved=json.loads(path.read_text(encoding='utf-8'))
-                    if saved.get('correction')!=options:
-                        saved['correction']=options
-                        from .storage import atomic_json
-                        atomic_json(path,saved)
-                except (OSError,ValueError,KeyError):pass
-                jobs.extend((stage,['--project',str(project),'--result',kind]) for stage in ('correct','export'))
+        jobs, skipped = scene_correction_jobs(self.people_root, self.people_state['people'], kind)
+        # A group-wide apply uses these settings for every take, so each take's
+        # saved options must match what the GUI is showing.
+        for project in dict.fromkeys(Path(arguments[1]) for _stage, arguments in jobs):
+            try:
+                path=project/'project.json';saved=json.loads(path.read_text(encoding='utf-8'))
+                if saved.get('correction')!=options:
+                    saved['correction']=options
+                    from .storage import atomic_json
+                    atomic_json(path,saved)
+            except (OSError,ValueError,KeyError):pass
         for name in skipped:
             self.log.append(f'{name}: Apply Correction skipped this take because its base motion is unavailable. Reconstruct it first.')
         if not jobs:
@@ -673,7 +663,7 @@ class PeopleWorkspace:
             path=safe_child(self.people_root,relative)
         if self.project!=path:
             source_time=self.source_offset+(self.slider.value()/self.info['fps'] if self.info else 0)
-            self.load_project(path)
+            self.load_project(path, keep_current_options=True)
             self.motion_view.auto_fit=False
             if self.info:
                 self.slider.setValue(max(0,min(self.slider.maximum(),round((source_time-self.source_offset)*self.info['fps']))))
@@ -849,8 +839,8 @@ class PeopleWorkspace:
             self.status.setText('Seek to a frame inside the trim before marking people.')
             return
         self._sam31_prompt = prompt
-        options = ['--sam31-options', json.dumps(dict(prompt=prompt, time=mark_time, points=points),
-                                                 ensure_ascii=True)]
+        from .workflow_jobs import sam31_arguments
+        options = sam31_arguments(prompt, mark_time, points)
         if self.people_root is not None:
             manifest = json.loads((self.people_root/'project.json').read_text(encoding='utf-8'))
             root_start = float(manifest['start'])
@@ -874,9 +864,6 @@ class PeopleWorkspace:
             self.status.setText('Prepare the required motion models first.');self.open_model_manager();return True
         root_manifest=json.loads((self.people_root/'project.json').read_text(encoding='utf-8'))
         first,end=self.processing_range()
-        fps=root_manifest['fps']
-        begin=round((first-root_manifest['start'])*fps)
-        finish=round((end-root_manifest['start'])*fps)
         self._people_stages=[s for s in stages if s!='track']
         self._people_batch=True
         self._people_inference_jobs=[];self._people_post_jobs=[]
@@ -893,35 +880,26 @@ class PeopleWorkspace:
                 self.use_flat_ground()
             from .scene_floor import save_config
             save_config(self.people_root,options)
-        jobs=[]
-        for person in selected:
-            args=['--project',str(self.people_root),'--person-id',str(person['id']),
-                '--first-frame',str(begin),'--end-frame',str(finish),'--result',self._people_result,
-                '--correction-preset',options['preset'],'--correction-mode',options['mode'],'--foot-lock',str(int(options['foot_lock'])),'--hand-lock',str(int(options['hand_lock'])),'--occlusion-fill',str(int(options['occlusion_fill'])),'--pelvis-offset',str(options['pelvis_offset'])]
-            if not options['auto_floor']:args+=['--floor',str(options['floor'])]
-            jobs.append(('person',args))
-        self.start_jobs(jobs)
+        from .workflow_jobs import person_jobs
+        self.start_jobs(person_jobs(self.people_root, [person['id'] for person in selected], first, end,
+                                    root_manifest, self._people_result, options))
         return True
 
     def people_event(self,event):
         if event['type']=='person_prepared':
             # Explicit project arguments prevent a later UI selection from changing
             # which person's worker, contact edits, or exports are being processed.
-            inference=[stage for stage in self._people_stages if stage not in ('correct','export','flow_export')]
-            post=[stage for stage in self._people_stages if stage in ('correct','export','flow_export')]
+            from .workflow_jobs import grouped_take_jobs, take_jobs
+            jobs, deferred = take_jobs(event['projects'], self._people_stages, self._people_result)
             # A finished reconstruction gets one grounding check for the whole group.
-            if inference:self._ground_after_batch=True
-            jobs=[(stage,['--project',path,'--result',self._people_result])
-                  for path in event['projects'] for stage in inference]
-            deferred=[(stage,['--project',path,'--result',self._people_result])
-                      for path in event['projects'] for stage in post]
+            if jobs:self._ground_after_batch=True
             # Prepare every actor's original camera/motion before resolving the
             # one automatic scene plane or committing any corrected exports.
             self._people_inference_jobs.extend(jobs)
             self._people_post_jobs.extend(deferred)
             if not any(stage=='person' for stage,_ in self.jobs):
-                from .queue_groups import grouped_jobs
-                self.jobs=grouped_jobs(self._people_inference_jobs,self.people_root)+self.jobs+self._people_post_jobs
+                self.jobs = grouped_take_jobs(self.people_root, self._people_inference_jobs,
+                                              self.jobs, self._people_post_jobs)
                 self._people_inference_jobs=[];self._people_post_jobs=[]
             return True
         if event['type']=='people_found':
@@ -937,7 +915,7 @@ class PeopleWorkspace:
         found=getattr(self,'_people_found_root',None)
         if found is not None:
             self._people_found_root=None
-            self.load_project(found)
+            self.load_project(found, keep_current_options=True)
             self.status.setText(f'{self.people_list.count()} people found. Check people to extract; select a row to preview.')
         if not self._people_batch:return
         self._people_batch=False

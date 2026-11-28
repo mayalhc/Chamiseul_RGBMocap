@@ -6,13 +6,15 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QComboBox, QCheckBox,
     QVBoxLayout, QHBoxLayout, QGroupBox, QSplitter, QScrollArea,
     QSpinBox, QDoubleSpinBox, QProgressBar, QTextEdit, QMessageBox, QSizePolicy, QStackedWidget,
-    QSlider)
+    QSlider, QApplication, QDialog)
 from .viewer import VideoView, MotionView
 from .timeline import TimelineSlider
 from .motion_tools import MOTION_TOOLS
 from .paths import ROOT
 from .correction_settings import PRESETS
 from .sidebar_scroll import SettingsScrollArea
+from .theme import AppearanceDialog, apply_appearance, current_appearance, ui_px
+from .project_workspace_ui import DEFAULT_RESOURCE_MODE
 
 
 class WrappedLabel(QLabel):
@@ -92,6 +94,38 @@ def _save_local_setting(key, value):
         atomic_json(target, settings)
     except (OSError, ValueError):
         pass
+
+
+def resize_appearance_controls(window):
+    window.slider.refresh_appearance()
+    window.timeline_panel.setMinimumHeight(ui_px(260))
+    window.timeline_help_button.setFixedWidth(ui_px(26))
+    window.play_button.setFixedWidth(ui_px(34))
+    window.play_button.setIconSize(QSize(ui_px(16), ui_px(16)))
+    window.frame_number.setMinimumWidth(ui_px(70))
+    window.appearance_sidebar.setMaximumWidth(ui_px(330))
+    window.appearance_sidebar.setMinimumWidth(ui_px(235))
+    window.log.setMaximumHeight(ui_px(110))
+
+
+def show_appearance_settings(window):
+    old = current_appearance()
+    dialog = AppearanceDialog(window)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return
+    choices = dialog.theme.currentData(), dialog.scale.currentData()
+    if choices == old:
+        return
+    apply_appearance(QApplication.instance(), *choices)
+    resize_appearance_controls(window)
+    if choices[1] > old[1] and not (window.isMaximized() or window.isFullScreen()):
+        area = window.screen().availableGeometry()
+        decorations = window.frameGeometry().size() - window.size()
+        ratio = choices[1] / old[1]
+        window.resize((window.size() * ratio).boundedTo(area.size() - decorations))
+        frame = window.frameGeometry()
+        window.move(max(area.left(), min(frame.left(), area.right() - frame.width() + 1)),
+                    max(area.top(), min(frame.top(), area.bottom() - frame.height() + 1)))
 
 
 def build_workspace(w):
@@ -321,7 +355,6 @@ def build_workspace(w):
     w.slider.contacts_reset.connect(w.reset_foot_contacts)
     timeline_panel, timeline_header = editor("Timeline", w.slider)
     w.timeline_panel = timeline_panel
-    timeline_panel.setMinimumHeight(260)
     w.timeline_help_dialog = QMessageBox(w)
     w.timeline_help_dialog.setWindowTitle("Timeline Help")
     w.timeline_help_dialog.setTextFormat(Qt.PlainText)
@@ -330,6 +363,7 @@ def build_workspace(w):
         "The thin playhead line does not capture clicks.\n"
         "Wheel: zoom | Shift + wheel or MMB: pan\n\n"
         "Video clip edges: trim the playback and reconstruction range.\n"
+        "Loop: repeat the clip when enabled. Turn it off to hold the last frame.\n"
         "Frame All: fit the full timeline | Reset Trim: restore the full clip.\n\n"
         "L/R foot and L/R hand: drag empty space to add a lock.\n"
         "Drag a lock to move it; drag its edges to resize it.\n"
@@ -339,7 +373,6 @@ def build_workspace(w):
         "Apply Correction updates the preview motion and FBX after timing edits.")
     w.timeline_help_dialog.setStandardButtons(QMessageBox.Close)
     w.timeline_help_button = QPushButton("?")
-    w.timeline_help_button.setFixedWidth(26)
     w.timeline_help_button.setAccessibleName("Timeline Help")
     w.timeline_help_button.setToolTip('Show how to seek, trim and edit contact timings.')
     w.timeline_help_button.clicked.connect(w.timeline_help_dialog.open)
@@ -353,8 +386,6 @@ def build_workspace(w):
     w.previous_frame.setToolTip(tooltip_text("Previous Frame (Left Arrow)"))
     w.play_button = button("", w.toggle_play, timeline_header)
     w.play_button.setObjectName("transport")
-    w.play_button.setFixedWidth(34)
-    w.play_button.setIconSize(QSize(16, 16))
     w.play_icon = QIcon(str(ROOT / "assets/icons/play.svg"))
     w.pause_icon = QIcon(str(ROOT / "assets/icons/pause.svg"))
     w.set_playback_indicator(False)
@@ -364,10 +395,17 @@ def build_workspace(w):
     last = button(">|", lambda: w.step_frames(w.slider.maximum()), timeline_header)
     last.setObjectName("transport")
     last.setToolTip(tooltip_text("Last Frame (End)"))
+    w.loop_playback = QPushButton("Loop")
+    w.loop_playback.setObjectName("transport")
+    w.loop_playback.setAccessibleName("Loop Playback")
+    w.loop_playback.setToolTip(tooltip_text("Repeat the clip. Turn off to play once and hold the last frame."))
+    w.loop_playback.setCheckable(True)
+    w.loop_playback.setChecked(True)
+    w.loop_playback.toggled.connect(w.reset_play_clock)
+    timeline_header.addWidget(w.loop_playback)
     timeline_header.addStretch()
     w.frame_number = QSpinBox()
     w.frame_number.setRange(1, 1)
-    w.frame_number.setMinimumWidth(70)
     w.frame_number.setToolTip(tooltip_text("Enter a frame number to jump to it. The first frame is 1."))
     w.frame_number.valueChanged.connect(lambda value: w.slider.setValue(value - 1))
     timeline_header.addWidget(w.frame_number)
@@ -410,8 +448,7 @@ def build_workspace(w):
 
     sidebar = QWidget()
     sidebar.setObjectName("modelSidebar")
-    sidebar.setMinimumWidth(235)
-    sidebar.setMaximumWidth(330)
+    w.appearance_sidebar = sidebar
     side_layout = QVBoxLayout(sidebar)
     side_layout.setContentsMargins(4, 0, 4, 0)
     side_layout.setSpacing(7)
@@ -508,6 +545,11 @@ def build_workspace(w):
     w.flow_sampling.setToolTip(tooltip_text('Choose Static Camera only if the camera stays still without zooming. Otherwise start with Moving / Unknown - Auto. Frame intervals control camera analysis only; shorter intervals use more memory. Applies on Reconstruct 3D.'))
     w.flow_sampling.currentIndexChanged.connect(lambda _: w.update_readiness())
     flow_camera.addWidget(w.flow_sampling)
+    from .vggt_camera_opt import DEFAULT_ENABLED, HELP, LABEL
+    w.flow_vggt_opt = QCheckBox(LABEL)
+    w.flow_vggt_opt.setChecked(DEFAULT_ENABLED)
+    w.flow_vggt_opt.setToolTip(tooltip_text(HELP))
+    flow_camera.addWidget(w.flow_vggt_opt)
     from .camera_ui import BACKGROUND_HELP
     w.flowhmr_background=QCheckBox('Refine Camera Rotation')
     w.flowhmr_background.setChecked(False);w.flowhmr_background.setToolTip(tooltip_text(BACKGROUND_HELP))
@@ -673,7 +715,7 @@ def build_workspace(w):
     processing = group("Processing Resources", settings)
     processing.addWidget(QLabel('Resource Mode'))
     w.compute_mode = QComboBox()
-    w.compute_mode.addItem("Automatic", "auto")
+    w.compute_mode.addItem("Automatic", DEFAULT_RESOURCE_MODE)
     w.compute_mode.addItem("Low Memory", "low_memory")
     w.compute_mode.setToolTip(tooltip_text("Automatic uses the fast path when memory is available and switches supported stages to Low Memory when needed. Low Memory uses CPU loading and offloading; it can be slower and use more RAM. Model precision and video frames are unchanged."))
     processing.addWidget(w.compute_mode)
@@ -748,12 +790,12 @@ def build_workspace(w):
     w.log.setReadOnly(True)
     w.log.setUndoRedoEnabled(False)
     w.log.document().setMaximumBlockCount(500)
-    w.log.setMaximumHeight(110)
     w.log.setVisible(False)
     w.details = button("Console", lambda: w.log.setVisible(not w.log.isVisible()), footer)
     w.details.setToolTip('Show or hide processing details and error messages.')
     root.addLayout(footer)
     root.addWidget(w.log)
+    resize_appearance_controls(w)
 
     file_menu = w.menuBar().addMenu("File")
     w.new_action = file_menu.addAction('New Project', w.new_session)
@@ -770,6 +812,9 @@ def build_workspace(w):
     w.save_project_action = file_menu.addAction('Save Project As...', w.save_project_as)
     w.save_project_action.setShortcut('Ctrl+Shift+S')
     w.save_project_action.setToolTip(tooltip_text('Save a separate project folder with a new name and location, including its video, motion and settings. Continue working in the saved copy.'))
+    file_menu.addSeparator()
+    file_menu.addAction('Save Settings as Default', w.save_default_settings).setToolTip(tooltip_text('Start new videos and the next session with the current model options, motion correction, Track Face and Resource Mode. Trim, floor, people and opened projects are unchanged.'))
+    file_menu.addAction('Reset Default Settings', w.reset_default_settings).setToolTip(tooltip_text('Start new videos and the next session with the built-in settings again. Current settings and projects are unchanged.'))
     file_menu.addSeparator()
     w.export_action = file_menu.addAction("Export...", w.save_fbx)
     w.export_action.setToolTip(tooltip_text('Export the displayed motion as FBX, BVH or a portable Blender project. Choose the current take or all takes of checked people when available. MAMMA also offers a whole-scene Blender bundle.'))
@@ -810,6 +855,8 @@ def build_workspace(w):
     w.max_link_action.toggled.connect(w.toggle_max_link)
     file_menu.addAction("Open Project Folder", w.open_folder)
     file_menu.addSeparator()
+    file_menu.addAction("Settings...", lambda: show_appearance_settings(w))
+    file_menu.addSeparator()
     file_menu.addAction("Exit", w.close)
     help_menu = w.menuBar().addMenu("Help")
     w.check_system_action = help_menu.addAction("Check System", lambda: w.start_jobs([("diagnose", [])]))
@@ -831,6 +878,7 @@ def build_workspace(w):
         'Live Link to Cascadeur': 'Write the displayed pose into an open Cascadeur scene on localhost.',
         'Send Base Character to 3ds Max': 'Import the T-pose base body into 3ds Max and check it.',
         'Live Link to 3ds Max': 'Stream the displayed pose into an open 3ds Max scene on localhost.',
+        'Settings...': 'Choose the app theme and UI scale.',
         'Exit': 'Close RGB MoCap.',
         'Check System': 'Check hardware and required software. Results appear in the Console.',
         'Controls': 'Show keyboard shortcuts and workspace controls.',
