@@ -20,8 +20,8 @@ BUILT_IN = dict(flow_options=dict(camera_interval=0, vggt_opt=True, fast_sam=Tru
                                   sam_hand_stride4=True, hamer=False),
                 exmr_options=dict(static_camera=True, smoothing='global'),
                 prompthmr_options=dict(people=2, interaction=True),
-                correction=dict(auto_floor=True, floor=0.0, preset='normal', pelvis_offset=0.0, mode='flat',
-                                foot_lock=True, hand_lock=False),
+                correction=dict(auto_floor=False, floor=0.0, preset='normal', pelvis_offset=0.0, mode='flat',
+                                foot_lock=True, hand_lock=False, occlusion_fill=True),
                 track_face=False)
 
 
@@ -339,7 +339,7 @@ class DefaultSettingsTest(unittest.TestCase):
         self.choose(window, window.flow_sampling, 10)  # changed while on ExMR, saved with ExMR
         self.switch(window, 'flowhmr')
         self.assertEqual((window.flow_sampling.currentData(), window.correction_preset.currentData()), (5, 'strong'))
-        self.assertEqual(window.workspace_settings()['correction']['auto_floor'], True)
+        self.assertEqual(window.workspace_settings()['correction']['auto_floor'], False)
         for model in ('exmr', 'flowhmr'):
             self.switch(window, model)
         self.assertEqual(window.flow_sampling.currentData(), 5)

@@ -13,6 +13,10 @@ video by default and optional moving-camera tracking through a separate
 Interaction Prompt option. It performs its own tracking and does not generate
 animated fingers. Standard correction, retargeting and FBX controls apply.
 
+For first-person video, ViDiHand2 captures hands and camera-driven head motion.
+Run `Setup_ViDiHand2.cmd` to prepare its source for the installed FlowHMR
+runtime. It offers optional arm IK and native skeleton FBX. [ViDiHand2 guide](FIRST_PERSON_ARMS.md)
+
 ## Character retargeting
 
 **Follow Source** (Display row, off by default). With it on, an imported character
@@ -47,10 +51,26 @@ above both. **Name** shows the list name above each visible person or character,
 including characters still in their rest pose. Names stay upright and the same
 screen size; crowded labels are separated. These controls change the preview only.
 
+When retargeting SMPL-family motion, the target's clavicles follow the
+captured movement relative to the chest. For an A-pose target, the app
+aligns the clavicle reference using the upper-arm and clavicle angles of
+both rigs. Targets closer to a T-pose receive less or no adjustment. After
+updating, run **Retarget** again to apply the change to a saved character.
+GEM-X Native77 follows the tracked shoulder segment on either rest pose
+and uses the character's original clavicle length.
+
 Retargeting uses the selected source motion and its applied contact timings.
 **Apply Correction** also refreshes characters linked to the corrected source,
 including hidden characters. After other source changes, run **Retarget** again.
 A character marked **Needs retarget** must be updated before export.
+
+Some PMX models name the middle of their three torso bones `上半身3` even
+though it sits between `上半身` and `上半身2` in the hierarchy. The importer
+recognizes this layout. For SMPL-family motion, PMX retargeting uses the
+captured pelvis rotation even when the target pelvis and first torso bone
+start at nearly the same position. This keeps that rig layout from adding
+height to jumps. For an existing PMX animation, run **Retarget** again.
+
 Unreachable hand/foot targets
 are not solved by stretching bones. Large differences in body proportions may
 require further editing in animation software. Travel distance can differ from
@@ -67,6 +87,25 @@ Hair, clothing and secondary physics are not simulated.
 | **FBX + Include character mesh** | Character mesh, skeleton and animation. |
 | **FBX, mesh unchecked** | Skeleton and animation only. |
 | **VMD (PMX characters only)** | Body/finger motion sampled at 30 fps for the same PMX model in MMD. Facial animation and physics are not generated. |
+
+For a take corrected with **Flat Ground** and **Auto Floor Height**, character
+FBX/VMD export places the estimated floor at world zero using one constant
+vertical motion offset. Explicit manual floor heights retain their placement.
+
+VMD **Position** defaults to **Keep original position**. **Place at origin**
+centers the first frame horizontally and retains subsequent travel. **In Place**
+centers the root horizontally throughout the take. Both modes retain height,
+heading and bone animation. Each exported VMD uses its own starting position.
+
+VMD **Root Motion Bone** defaults to **Current root**. On compatible PMX rigs,
+**Center (センター)** moves the root translation and rotation into the Center bone.
+The VMD contains no master-root keys, so you can use that bone to place the
+character in MMD. This works with any **Position** setting. If the model lacks a
+compatible Center hierarchy, select **Current root**.
+
+In Blender, import the Center VMD into a freshly imported PMX to verify the
+master root is free. MMD Tools can reuse the current Action and keep
+`全ての親` keys from a previously imported VMD.
 
 Separate takes produce separate files. Both FBX options preserve the imported
 character's original bone hierarchy and rest pose separately from its animation;
@@ -109,9 +148,10 @@ have not yet been verified; compatibility reports are welcome.
 On Windows 11 with Smart App Control set to **On**, see
 [Smart App Control troubleshooting](#smart-app-control-on-windows-11) before running setup.
 
-1. Install [Git for Windows](https://git-scm.com/download/win). Open **Command
-   Prompt** and clone into a short, writable installation path such as
-   `C:\RGBMoCap`. Adjust the path if you need a different folder.
+1. Install [Git for Windows](https://git-scm.com/download/win) with the option
+   that makes Git available to Command Prompt and third-party programs. Open a
+   new **Command Prompt** and check `git --version`. Clone into a short,
+   writable folder such as `C:\RGBMoCap`.
 
    ```cmd
    git clone https://github.com/mayalhc/Chamiseul_RGBMocap.git C:\RGBMoCap
@@ -285,8 +325,13 @@ it detects an incomplete update or a dependency mismatch.
 If a download or installation fails, read the console message, check the internet
 connection and free disk space, and rerun `install.cmd`. A completed download may
 be reused. Do not delete `models`, `projects` or the remaining `.setup` state to
-retry. If Git reports a conflict or local changes, resolve or back them up before
-running `update.cmd` again.
+retry. If Git reports tracked local changes, run `git status --short`,
+`git diff --name-only` and `git diff --cached --name-only` from the app folder
+before updating. Preserve edits you want to keep. If you need a clean checkout,
+clone into a separate folder and use the [model reuse steps](#reuse-models-in-a-new-installation).
+Open your existing projects from their saved locations. `update.cmd` needs a Git
+checkout on `main`; use `install.cmd` on a fresh clone if your original copy came
+from a source ZIP.
 
 The updater keeps completion/error reporting in Python and buffers its final CMD
 commands before Git can replace the launcher. Successful installation therefore
@@ -404,7 +449,7 @@ other PCs; connection speed and storage performance affect the time.
 ### Installed size
 
 The measured model/runtime inventory, plus GeoCalib for automatic MAMMA gravity, totals approximately
-**77.8 GB (72.5 GiB)** with the six offline models and supported add-ons installed
+**77.8 GB (72.5 GiB)** with the six full-body workflows and supported add-ons installed
 and GEM-X CUDA file sharing available.
 Blender and FFmpeg are included. The inventory excludes projects, imported
 characters, exports, caches (including Python bytecode), retained download
@@ -417,8 +462,12 @@ Shared model files and hardlinks are counted once.
 | MAMMA additional files | 6.11 GiB | 3.53 GiB | 9.65 GiB |
 | PromptHMR additional files, Fixed Camera | 6.22 GiB | 6.13 GiB | 12.34 GiB |
 | GEM-X additional files, with CUDA sharing | 2.13 GiB | 7.11 GiB | 9.24 GiB |
-| **Six offline models** | **26.81 GiB** | **45.66 GiB** | **72.46 GiB** |
+| **Six full-body workflows** | **26.81 GiB** | **45.66 GiB** | **72.46 GiB** |
 | PEAR live preview, additional | Small support overlay; shared runtime reused | ~2.84 GiB | ~2.85 GiB |
+
+ViDiHand2 reuses the installed FlowHMR runtime. Its roughly 6.1 GB of
+dedicated weights are outside this inventory. MANO Right and VGGT-Omega can
+be shared with other workflows. [ViDiHand2 setup](FIRST_PERSON_ARMS.md#local-runtime-setup)
 
 The optional [SAM 3.1 tracker](models/SAM31.md#setup) adds about **1.75 GB**
 (**1.63 GiB**) for its checkpoint and about **25 MiB** for the runtime overlay
@@ -441,7 +490,7 @@ download archives can be reused without merging runtimes.
 
 The totals above exclude optional PromptHMR moving-camera support: its verified
 extension measured **18.6 MiB**, plus **1.55 GiB** of DroidCalib/Metric3D weights.
-Including these adds about **1.57 GiB**, bringing the six offline sets to about
+Including these adds about **1.57 GiB**, bringing the six full-body workflows to about
 **74.03 GiB** with GEM-X sharing, or about **76.88 GiB** with PEAR. Allow a separate
 **6 GiB free during the native camera build**, excluding weights and compiler tools.
 
@@ -543,7 +592,8 @@ their location. **Save Project As** (`Ctrl+Shift+S`) creates a new named project
 folder at your chosen location and switches to that copy. It includes the video,
 motion, people and contact edits for every model, including all MAMMA input videos
 when present. Open its `project.json` to return to it. Each project manages
-`exmr`, `gvhmr`, `flowhmr`, `mamma` and `prompthmr` result folders as needed. Selecting a model
+`exmr`, `gvhmr`, `flowhmr`, `mamma`, `prompthmr`, `gemx` and `vidihand2` result
+folders as needed. Selecting a model
 loads its saved motion; if it has no result, **Reconstruct 3D** creates its data in
 that folder. Result selections, contact edits and settings stay separate by model.
 New ExMR/FlowHMR/GVHMR processing ranges stay under that model's `clips` folder;
@@ -582,9 +632,10 @@ to create a 30 fps working clip from a video below 30 fps before finding people
 or reconstructing. Inputs at 30 fps or higher still use the standard converter.
 The original video and audio are preserved.
 
-In **Model Manager**, open an offline model tab and use **Auto Download** on
+In **Model Manager**, open a full-body model tab and use **Auto Download** on
 **RIFE 4.9 / Frame Interpolation (Optional)**. One approximately 21 MB model is
-shared by all offline workflows and verified with SHA-256. It requires the
+shared by the full-body workflows and verified with SHA-256. ViDiHand2 uses
+standard 30 fps preparation. It requires the
 existing NVIDIA CUDA runtime and is excluded from **Download All**. You can
 also download the pinned model manually and use **Import...** on the same row.
 
@@ -596,10 +647,10 @@ its existing input timing.
 
 ## Choose a model
 
-Each model has a [detailed guide](models/README.md): [ExMR](models/EXMR.md),
-[FlowHMR](models/FLOWHMR.md), [GVHMR](models/GVHMR.md), [MAMMA](MAMMA.md)
-and [PromptHMR](models/PROMPTHMR.md). For live bone preview, use [PEAR](models/PEAR.md).
-These cover required files, settings, defaults and workflow limitations.
+The [model guide index](models/README.md) covers all seven workflows, including
+required files, controls and supported exports. For real-time tracking, use
+[RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
+For the live bone preview built into this app, use [PEAR](models/PEAR.md).
 
 These quality comparisons are **subjective observations from our test videos**,
 not accuracy scores or a universal ranking. See the in-app **Model Guide** for
@@ -618,8 +669,9 @@ runtime is not installed. Opening a project restores its saved model. **Prepare 
 | **PromptHMR** | Can improve relative placement and interactions between multiple people in one video. Fixed Camera is the default; Moving Camera needs optional camera setup. Overall motion quality was lower than ExMR in our subjective tests; contacts and depth can still be wrong. | No finger tracking; fixed neutral pose. |
 | **GEM-X** | Fast processing with relatively low overall motion quality in our tests. One fixed-camera video and one automatically selected primary person. | Included. |
 | **PEAR** | Live single-person bone preview from a webcam or video. Lightweight live foot lock; no offline correction, recording, retargeting or export. | Included. |
+| **ViDiHand2** (experimental) | One first-person video. Camera-driven head motion and optional shoulder/elbow IK. | Included. |
 
-All six offline models support contact correction and portable Blender bundles.
+All six full-body workflows support contact correction and portable Blender bundles.
 ExMR, FlowHMR and GVHMR offer **Find person** for explicit people selection.
 The tracker selector defaults to **Default**. Choose **SAM 3.1** to use a text
 prompt and optional markers on the displayed video frame. See the
@@ -628,6 +680,11 @@ MAMMA and PromptHMR track people during reconstruction. These five SMPL-based
 models offer a 52-bone overlay and FBX/BVH export. GEM-X uses the 77-bone SOMA
 rig for its overlay and FBX, BVH and Blender exports. See the
 [GEM-X guide](models/GEMX.md) for its setup, correction and retargeting workflow.
+
+For ViDiHand2, use the regular Movie Clip and 3D Viewport. Select a camera mode,
+reconstruct the clip, and adjust the first camera pose with the viewport gizmo.
+**Apply Arm IK** works on saved results and **Auto Arm Length** fits a single
+pair of segment lengths shared by both arms across the take. [ViDiHand2 workflow](FIRST_PERSON_ARMS.md)
 
 ### Treadmill and walking-pad motion
 
@@ -868,7 +925,8 @@ selected result is missing, reconstruct it; the app reports it as unavailable.
 and the next app launch. The confirmation window lists GVHMR's **HTD Refine**,
 **FootMR** and **HandFlow**, FlowHMR's sampling, Fast SAM and HaMeR options, ExMR's
 camera and smoothing, both models' **Refine Camera Rotation**, PromptHMR's camera
-and interaction, correction mode and locks, **Track Face** and **Resource Mode**.
+and interaction, **VGGT-Ω OPT** for FlowHMR and MAMMA, correction mode and locks,
+**Track Face** and **Resource Mode**.
 The saved **Automatic** or **Low Memory** mode applies to new MAMMA inputs too.
 Project data such as trim, floor height, pelvis offset, people counts and MAMMA
 calibration belong to the project. Its saved model settings and result selections
@@ -951,7 +1009,7 @@ disabled in Low Memory; FlowHMR SAM also uses one-frame batches in that mode.
 
 With Resource Safety enabled, GPU allocator budgets use ComfyUI's external-use margin: 600 MiB on Windows,
 or 700 MiB on GPUs larger than 15 GiB, subtracted from currently free VRAM.
-All six offline model paths use this rule. FlowHMR and ExMR use the same margin. Inference working memory is
+All six full-body workflows use this rule. FlowHMR and ExMR use the same margin. Inference working memory is
 part of the allowed budget. This is not a guarantee of free VRAM: other apps
 and allocations outside PyTorch can still consume it.
 
@@ -969,7 +1027,7 @@ defaults off. Existing projects retain saved selections.
 | **Correction Mode → Multi Level** | Keep contacts at their inferred heights for stairs, slopes and changing levels. The single floor controls are inactive. Terrain geometry is not reconstructed. |
 | **Foot / Hand** | Correct only checked contact types. Disabling one retains its saved timing edits. Hand correction adjusts the arm for support contacts while retaining hand orientation. |
 | **Lock Preset** | Weak allows more original movement; Normal balances holding and smooth transitions; Strong holds more uncertain contacts and may resist intentional sliding. |
-| **Auto Floor Height** | Estimate the contact floor. Turn off to enter a manual height. |
+| **Auto Floor Height** | Estimate the contact floor from the animated foot soles. Turn off to enter a manual height. |
 | **Floor Height (World Y)** | Floor height in metres along the vertical axis. Higher values raise the correction floor; the gray reference grid stays at zero. |
 | **Pelvis Height Offset (from Auto)** | Zero keeps automatic hip adjustment. Positive values undo some automatic lowering; negative values lower the hips further during contact. Raising can weaken foot locks. |
 | **Apply Correction** | Commit current settings and timeline timings, update the source preview/export, and recalculate linked characters. |
@@ -1018,7 +1076,14 @@ Relative depth and contacts between people are estimates; collision avoidance is
 1. Download the [RGB MoCap Bone Stream ZIP](../blender_addon/rgbmocap_bone_stream.zip?raw=1). In Blender 4.5 or later, open **Edit > Preferences > Add-ons**. If you previously installed the single-file build, remove that add-on before installing the ZIP.
 2. Open the menu in the upper-right corner of **Add-ons**, choose **Install from Disk**, select the ZIP, and enable **RGB MoCap Bone Stream**. Keep the ZIP intact for installation.
 3. In RGB MoCap, open a project with prepared offline motion. In the left **Stream** tab, choose **Blender** and check the people to send. The default target is **None**. The Stream checkboxes are separate from the People tab's visibility checkboxes.
+   People with saved takes stay in the list while their stream skeletons are unavailable. Use **Prepare Stream Previews** to rebuild missing skeletons for the selected result from saved motion. The Stream checkboxes stay selected while the scene refreshes. If a take still needs Motion Correction, apply it in People or choose a result that has been prepared.
 4. In Blender's 3D Viewport, press **N**, open **RGB MoCap > RGB MoCap Bone Stream**, and click **Connect**. The default port is **49168**. Play or scrub the RGB MoCap timeline to update the armatures. The stream is tied to the Blender scene and view layer used when connecting. Returning to them resumes the preview.
+
+![Blender viewport with a streamed armature and the RGB MoCap Bone Stream panel showing Port, Disconnect, Bake, and Clean](images/blender-bone-stream-ui.png)
+
+*The Blender sidebar after connecting one person. **Port** matches RGB MoCap,
+**Disconnect** ends the connection, **Bake** saves the motion as a Blender
+Action, and **Clean** reviews inactive stream rigs.*
 
 If the port is already in use, choose another **Port** in RGB MoCap's **Stream** tab and enter the same number in Blender. Press Enter or leave the RGB MoCap port field to apply. **Reset** restores **49168** if available. Changing the active port requires reconnecting in Blender. If the new port is unavailable, an existing stream keeps its old port. The app returns to the default when relaunched.
 
@@ -1045,6 +1110,12 @@ MetaHumans or UE5 Manny and Quinn. Select **Target type** for each new
 connection. Face applies to MetaHumans. The mannequin uses body motion.
 See the [full setup, network and retarget guide](UNREAL_LIVE_LINK.md).
 
+Use **Bake...** in RGB MoCap Connect to save the connected take directly to an
+Unreal Animation Sequence. The clip can stay paused. With **Face** enabled on
+a MetaHuman and saved **Track Face** results, the plugin also saves a
+synchronized `_Face` sequence. Put both assets on the matching Sequencer tracks.
+See [Bake and Face playback](UNREAL_LIVE_LINK.md#bake-a-connected-take).
+
 Use **Export Reference FBX...** for the highlighted person at a ready timeline
 frame to create a matching source Skeletal Mesh for Unreal IK retargeting.
 The reference preserves the current 52-bone or SOMA Native77 rest skeleton.
@@ -1053,6 +1124,8 @@ It uses the existing Blender runtime and does not include motion or the human me
 ## FBX and Blender
 
 **File → Export...** opens the options for the selected source model.
+For ViDiHand2, **File → Export...** saves the native first-person skeleton
+as FBX for import into Blender or another animation tool. [ViDiHand2 export behavior](FIRST_PERSON_ARMS.md#arm-ik)
 For SMPL-based motion, choose **FBX (.fbx)**, **BVH (.bvh)** or
 **Blender project + video (.blend)**. The optional leading reference frame defaults off.
 For **FBX profile → Generic / Blender**, choose **Rest pose → T-pose**
@@ -1105,6 +1178,7 @@ at the same frame rate.
 **Place at origin** and **Symmetrical rest pose** default off and apply only to
 source-skeleton FBX/BVH exports, including both BVH profiles. They are unavailable
 for Blender project exports and do not change imported-character exports.
+PMX character export offers its own [VMD position control](#character-retargeting).
 
 - **Place at origin:** move each person's first exported root position to X=0,
   Z=0, preserving its height, facing and subsequent travel. People are centered
@@ -1221,6 +1295,23 @@ video preview determine detail, with the combined image bounded to 3840 × 2160.
 Progress and Cancel are available during saving. Completion/cancellation restores
 the original frame and view; an incomplete export does not replace an existing
 destination. **PEAR live mode does not support preview export.**
+
+<a name="fbx-and-streaming-floor-height"></a>
+
+### FBX, BVH and streaming floor height
+
+SMPL-based FBX, Generic and Biped BVH, and streaming reference rigs use the
+rest body's lowest sole vertex to set the rig's floor. For a take corrected
+with **Flat Ground** and **Auto Floor Height**, standalone FBX/BVH exports
+and Blender/Unreal streaming place the estimated motion floor at world zero.
+The same constant offset is used for all corrected actors sharing a scene
+floor. This preserves vertical motion and contact timing. **Auto Floor Height**
+off keeps the explicit manual floor height. The viewport and synchronized
+portable Blender projects use the recorded scene coordinates.
+
+For older takes, use **Prepare Preview** to rebuild the reference rig from
+existing motion. The final character's foot shape and retarget settings can
+still leave a small contact error.
 
 ### Portable Blender projects
 
@@ -1403,12 +1494,39 @@ Validated results are reused within the session while input stamps remain curren
 The checkbox is kept in workspace view settings when the workspace is saved.
 No extra models, packages or runtime installation are required.
 
-Refinement affects the video bone overlay, Camera Preview and displayed camera
-orientation only. Camera centers/movement scale, original camera files, source
-poses, contact correction and FBX/BVH animation remain unchanged. With the option
+Refinement affects the video bone overlay, Camera Preview and viewport camera
+orientation. For a portable Blender project, enable **Export saved camera
+tracking** and **Refine Camera Rotation** in the export dialog to include the
+refined orientation. Camera centers, the saved camera track, source poses,
+contact correction and FBX/BVH animation retain their original values. With the option
 off, FlowHMR retains its saved VGGT-Omega tracking and ExMR its saved SimpleVO
 tracking without this additional operation. Failures keep the original camera
 and display a notice.
+
+### Adjust the camera and motion together
+
+For a reconstructed single-person **ExMR**, **GVHMR** or **FlowHMR** take, choose **Adjust Camera**
+under **Camera** (**Camera / Sampling** for FlowHMR). Drag the arrows to move the first camera along a world axis or
+drag a colored ring to rotate it. The motion follows the camera against the
+fixed world grid. This is useful for correcting a consistent tilt or height error.
+
+![FlowHMR camera adjustment mode with axis arrows, rotation rings, and Apply, Cancel, and Reset controls](images/manual-camera-adjustment.png)
+
+*In this FlowHMR example, the arrows move Camera 1 along the world axes and the rings rotate it.*
+
+- **Apply** saves the placement for this take and rebuilds the motion preview
+  from the existing reconstruction. In-app retargets, Blender and Unreal live
+  streams, and new exports use the applied placement. If Motion Correction is
+  enabled, the app recomputes contacts in the adjusted world with the current
+  floor and contact settings.
+- **Cancel** discards the edit.
+- **Reset** previews the original estimated camera and motion. Click **Apply**
+  to make that reset persistent.
+
+The edit applies the same rotation and translation across the take. A portable
+Blender export with saved camera tracking includes the adjusted camera and motion
+in the same scene. Local pose errors and errors that vary with the camera trajectory
+can still be visible.
 
 The preview uses the saved calibration (or its optional display-only background
 rotation refinement), without fitting cameras to corrected bodies. Correction can intentionally move bones away from the video. Inference,

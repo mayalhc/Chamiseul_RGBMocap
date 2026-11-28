@@ -124,10 +124,15 @@ def _match(features0, features1):
     # RGB MoCap: SIFT returns no descriptors for a featureless image, and FLANN
     # rejects them ("Unsupported format or combination of formats"); such a
     # frame simply has no matches.
-    if des0 is None or des1 is None or not len(des0) or not len(des1):
-        return np.zeros((0, 2), np.float32), np.zeros((0, 2), np.float32)
+    if des0 is None or des1 is None or len(des0) < 2 or len(des1) < 2:
+        empty = np.empty((0, 2), dtype=np.float32)
+        return empty, empty
     flann = cv2.FlannBasedMatcher(dict(algorithm=1, trees=5), dict(checks=50))  # KD-tree
-    good = [m for m, n in flann.knnMatch(des0, des1, k=2) if m.distance < 0.7 * n.distance]
+    good = [
+        pair[0]
+        for pair in flann.knnMatch(des0, des1, k=2)
+        if len(pair) == 2 and pair[0].distance < 0.7 * pair[1].distance
+    ]
     pts0 = np.float32([kp0[m.queryIdx].pt for m in good]).reshape(-1, 2)
     pts1 = np.float32([kp1[m.trainIdx].pt for m in good]).reshape(-1, 2)
     return pts0, pts1

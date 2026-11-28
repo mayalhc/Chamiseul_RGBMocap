@@ -1,8 +1,9 @@
 # AI model guides
 
 Choose a model in **AI Motion Model** before preparing its files or opening
-videos. ExMR is the default for new work; reopening a project restores its
-saved selection. Only implemented tools appear in the list.
+videos. The app starts with the last model picked in the selector when its
+runtime is available. ExMR is the first-launch fallback. Reopening a project
+restores its saved selection.
 
 | Model | Input and body | Fingers | Detailed guide |
 | --- | --- | --- | --- |
@@ -13,6 +14,7 @@ saved selection. Only implemented tools appear in the list.
 | PromptHMR | One video; fixed or optional moving camera; jointly reconstructed people; SMPL-X | Not generated | [PromptHMR](PROMPTHMR.md) |
 | GEM-X | One fixed-camera video; one primary person; SOMA Native77 | Included | [GEM-X](GEMX.md) |
 | PEAR | Experimental real-time tracking from webcam or video input; one person, one or multiple fixed views; may be unstable | Included | [PEAR](PEAR.md) |
+| ViDiHand2 (experimental) | One first-person video with hands, camera-driven head and optional arm IK | Included | [ViDiHand2](../FIRST_PERSON_ARMS.md) |
 
 One-video input does not mean one-person output. ExMR, FlowHMR and GVHMR can
 process checked people independently after **Find person**. Without discovery,
@@ -61,11 +63,13 @@ MAMMA uses synchronized views in a separate multi-view workflow.
    GEM-X uses [Setup_GEMX.cmd](GEMX.md#setup), which reuses the ExMR Python
    base and needs no local native build. The optional SAM 3.1 **Find person**
    tracker for ExMR, FlowHMR and GVHMR uses [Setup_SAM31.cmd](SAM31.md#setup)
-   and a separate Model Manager download.
+   and a separate Model Manager download. ViDiHand2 uses
+   [Setup_ViDiHand2.cmd](../FIRST_PERSON_ARMS.md#local-runtime-setup) to fetch
+   source with Git and verify the installed FlowHMR CUDA environment.
 3. Run `RGBMoCap.cmd`, select the model and use **Model Manager**. Follow each
    row's exact download/import instructions. Some files require registration
    and license acceptance; Google Drive downloads may need manual import.
-4. Open footage, trim, reconstruct and review. Contact correction defaults on;
+4. Open footage, trim, reconstruct and review. For full-body models contact correction defaults on;
    Foot defaults on and Hand off. Edit contact timings and **Apply Correction**
    without rerunning AI inference. **File > Export...** offers FBX, BVH or a portable Blender project for the displayed applied motion. MAMMA also offers checked bodies and all cameras in one Blender scene; see [export options](../USER_GUIDE.md#fbx-and-blender).
 
@@ -73,6 +77,10 @@ For PEAR, use **Start Live Tracking** instead of reconstruction. It displays
 live bones only; offline contact, project-save, retarget and export steps do not
 apply. Multiple synchronized files/webcam slots and Camera Align are described
 in its guide, along with filtering, World Position and Reset Bones.
+
+ViDiHand2 offers camera alignment and optional Arm IK in the desktop. Export its
+hands, head and any solved arms as native skeleton FBX. See the
+[first-person workflow and export details](../FIRST_PERSON_ARMS.md#arm-ik).
 
 GEM-X uses its native SOMA result for preview, foot and hand correction,
 and character retargeting. **File > Export...** offers Native77 FBX and BVH for

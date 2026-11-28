@@ -13,7 +13,7 @@ from .motion_tools import MOTION_TOOLS, RESULTS
 from .paths import ROOT
 
 COMMAND_SCHEMA = 1
-OFFLINE_MODELS = tuple(key for key, tool in MOTION_TOOLS.items() if not tool.live)
+OFFLINE_MODELS = tuple(key for key, tool in MOTION_TOOLS.items() if not tool.live and key != "vidihand2")
 
 
 def correction_flags(parser):

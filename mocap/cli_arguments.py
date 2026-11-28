@@ -2,6 +2,8 @@
 from argparse import BooleanOptionalAction
 from pathlib import Path
 
+from .motion_tools import MOTION_TOOLS
+
 
 def camera_refinement_flag(parser, help_text):
     parser.add_argument('--refine-camera-rotation', action=BooleanOptionalAction, help=help_text)
@@ -21,7 +23,7 @@ def option_parsers(commands, models, take_flags):
     models_parser = commands.add_parser('models', help='List and manage installed model files.')
     actions = models_parser.add_subparsers(dest='action', required=True)
     listing = actions.add_parser('list')
-    listing.add_argument('--workflow', choices=(*models,'pear'))
+    listing.add_argument('--workflow', choices=tuple(MOTION_TOOLS))
     listing.add_argument('--installed', action='store_true')
     json_option(listing)
     for action in ('import','download'):
@@ -84,6 +86,10 @@ def option_parsers(commands, models, take_flags):
     character.add_argument('--asset', type=Path, required=True, help='FBX, VRM or PMX character.')
     character.add_argument('--output', type=Path, required=True, help='New FBX or VMD output.')
     character.add_argument('--no-mesh', action='store_true')
+    character.add_argument('--vmd-placement', choices=('original', 'origin', 'in-place'),
+                           help='Select horizontal root placement for VMD exports.')
+    character.add_argument('--vmd-root-bone', choices=('root', 'center'),
+                           help='Keep motion on the current root (default) or move it to Center for VMD.')
     dry(character)
     json_option(character)
 

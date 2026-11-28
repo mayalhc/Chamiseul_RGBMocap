@@ -1,5 +1,60 @@
 # Source package validation
 
+Historical PEAR results below describe earlier versions. For current real-time tracking, use [RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
+
+## Clavicle retargeting and motion export round trips
+
+- Re-baked a 1,675-frame FlowHMR take to PMX, Mixamo and VRM targets in
+  Blender 4.5. At frame 233, the PMX A-pose target changed from 43–45 to
+  15–16 degrees below horizontal. The Warrok T-pose clavicle angles
+  matched its previous bake throughout the clip.
+- A 294-frame GEM-X Native77 take was re-baked to the same A- and T-pose
+  targets. The old shoulder-direction errors of about 15–18 degrees
+  at the median fell below 0.01 degrees at each tested frame.
+- Round trips in Blender covered source FBX (A/T and Maya compatibility),
+  Generic and Biped BVH, and portable Blender bundles. Character FBX
+  covered PMX and Mixamo with and without meshes, plus VRM with a mesh.
+  VMD Root and Center modes were reimported through MMD Tools. Sampled
+  shoulder and arm angles in the FlowHMR round trips agreed within 0.01 degrees.
+- Also reimported Native77 FBX, BVH and Blender, and ViDiHand2 FBX with
+  300 frames and keyed wrists. Unreal 5.8.4 imported skinned Manny and
+  Quinn plus Native77-to-Manny FBX using Legacy and Interchange. Legacy
+  also imported the animation-only files onto the respective skeletons.
+
+## BVH sole and automatic floor alignment
+
+- Exported 64 combinations from a 999-frame FlowHMR take and a 326-frame ExMR
+  take. Covered automatic and manual zero floors, Generic and Biped profiles,
+  symmetric rest, a leading T-pose and horizontal origin placement.
+- Blender 4.5 reimport matched the expected poses within 0.032 mm at sampled
+  frames and subframes. Contact-frame ankle height relative to the rest
+  reference (10th percentile) differed from FBX by 0.20 mm for FlowHMR and
+  0.79 mm for ExMR.
+- All 64 local exporter outputs matched the Blender-tested files byte for byte.
+  Also checked eight exports through the Windows CLI, matching both profiles
+  and floor modes. Policy checks used simulated shared scene transforms and
+  checked that an in-flight correction receipt change blocked publication.
+  Biped files were reimported in Blender. 3ds Max import remains unverified.
+
+## Automatic floor alignment for FBX and streaming
+
+- Rebuilt prepared FBX references for existing FlowHMR and ExMR takes at
+  opposite automatic floor heights. Generic, symmetrical Generic and Manny FBX
+  were checked against the same takes corrected at explicit Y=0. The source
+  animation and shared scene placement remain recorded in the project.
+  After Blender reimport, sampled bone positions differed by at most 0.12 mm
+  from the explicit-zero outputs. The 999-frame PMX skeleton FBX roundtrip
+  measured at most 0.35 mm for the animated body and its dependent bones.
+- Tested the automatic-height scenario with Manny and Quinn in Blender and
+  in UE 5.7.4 Legacy and Interchange. Verified native UE 5.8.4 Live Link
+  reception and the Blender add-on with the same reference transforms and a
+  single outgoing translation. PMX character retargeting and VMD reimport
+  were checked across a 999-frame take.
+- Contact is still approximate after retargeting to a different foot geometry.
+  In the measured FlowHMR → Manny and ExMR → Quinn clips, the median locked
+  sole remained roughly 3 mm and 6 mm below the floor respectively for both
+  automatic-aligned and explicit-zero output.
+
 ## VGGT-Omega camera optimization
 
 - Ran the FlowHMR moving-camera worker on a 900-frame clip and MAMMA automatic

@@ -95,6 +95,12 @@ https://github.com/user-attachments/assets/b948dd8c-43b9-493a-9d7f-2fae0317695e
 
 [Download original sample](docs/samples/motion-capture.mp4)
 
+### ViDiHand2 first-person motion capture
+
+https://github.com/user-attachments/assets/df3928a9-fed5-4a81-9100-e1e31747a1a5
+
+[Download original sample](docs/samples/vidihand2-first-person.mp4)
+
 ### Character retargeting
 
 https://github.com/user-attachments/assets/1759f1bf-a0d0-409f-84d8-dde9409cfe6f
@@ -120,17 +126,19 @@ https://github.com/user-attachments/assets/3353f5ca-6393-40af-822f-210a77f51003
 ## Install and run
 
 The steps below cover Windows. For the experimental x86-64 Linux AppImage and
-source installation, see the [Linux guide](https://github.com/toyxyz/toyxyz_RGBMocap/blob/linux_support/docs/LINUX.md#test-the-appimage-on-linux-mint).
-The AppImage was tested on WSL 2. Native Linux Mint testing is welcome.
+source installation, follow the [Linux support branch guide](https://github.com/toyxyz/toyxyz_RGBMocap/blob/linux_support/docs/LINUX.md).
+The AppImage was tested on WSL 2. For experimental Apple Silicon setup and
+its supported workflows, follow the [macOS support branch guide](https://github.com/toyxyz/toyxyz_RGBMocap/blob/macos_support/docs/MACOS.md).
 
 > [!IMPORTANT]
 > On Windows 11, Smart App Control in **On** mode may block the unsigned private
 > Python runtime used by RGB MoCap. This can stop installation or launch.
 > See [Smart App Control troubleshooting](docs/USER_GUIDE.md#smart-app-control-on-windows-11).
 
-1. Install [Git for Windows](https://git-scm.com/download/win). Use a short, writable
-   installation path such as `C:\RGBMoCap`. Open **Command Prompt** to clone
-   the repository. Adjust the path if you need a different folder.
+1. Install [Git for Windows](https://git-scm.com/download/win). Choose the setup
+   option that makes Git available to Command Prompt and third-party programs.
+   Open a new **Command Prompt** and confirm `git --version` works. Clone into
+   a short, writable folder such as `C:\RGBMoCap`.
 
    ```cmd
    git clone https://github.com/mayalhc/Chamiseul_RGBMocap.git C:\RGBMoCap
@@ -178,6 +186,7 @@ you use them, after the base installation:
 | MAMMA | `Setup_MAMMA.cmd` | [MAMMA guide](docs/MAMMA.md) |
 | PromptHMR | `Setup_PromptHMR.cmd` | [PromptHMR guide](docs/models/PROMPTHMR.md) |
 | GEM-X | `Setup_GEMX.cmd` | [GEM-X guide](docs/models/GEMX.md) |
+| ViDiHand2 (experimental) | `Setup_ViDiHand2.cmd` (requires Git, reuses FlowHMR) | [ViDiHand2 setup and troubleshooting](docs/FIRST_PERSON_ARMS.md#local-runtime-setup) |
 
 MAMMA and PromptHMR require **Visual Studio 2022 C++ Build Tools**, the Windows SDK and
 **CUDA Toolkit 12.8** for local native builds. Close the app and review the
@@ -259,10 +268,11 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 - Export animation for the stock UE5 Manny or Quinn skeleton. Include the bundled skinned mesh when the Unreal project has no mannequin assets. [UE5 mannequin FBX guide](docs/USER_GUIDE.md#ue5-mannequin-fbx)
 - Export the current take, all takes for checked people, or individual takes. The export dialog shows what to do for each unavailable take. [Export guide](docs/USER_GUIDE.md#fbx-and-blender)
 - Stream selected people's bones to Blender during playback or scrubbing, then bake their full recorded motion into Blender Actions. [Download the Blender add-on ZIP](blender_addon/rgbmocap_bone_stream.zip?raw=1) · [Installation and controls](docs/USER_GUIDE.md#stream-bones-to-blender)
-- Stream motion to UE5 Manny and Quinn or to MetaHuman actors through Unreal Live Link. MetaHumans also support tracked expressions. [Prebuilt Windows bundles and installation](docs/UNREAL_LIVE_LINK.md#prebuilt-downloads) · [Controls and manual retargeting](docs/UNREAL_LIVE_LINK.md)
+- Stream motion to UE5 Manny, Quinn or MetaHuman through Unreal Live Link. RGB MoCap Connect can bake a paused take straight to an Unreal Animation Sequence and save a synchronized expression sequence for a Face-enabled MetaHuman. [Prebuilt Windows bundles](docs/UNREAL_LIVE_LINK.md#prebuilt-downloads) · [Bake and Sequencer setup](docs/UNREAL_LIVE_LINK.md#bake-a-connected-take)
 - Preview and correct GEM-X's native SOMA motion, retarget to humanoid characters, and export the Native77 skeleton as FBX or BVH. The Blender bundle includes the evaluated surface and input video.
 - Save side-by-side input video and the current 3D viewport as MP4 with **File > Export Preview...** (offline models).
 - Inspect source-video/bone alignment in Camera Preview and display saved cameras in 3D, with optional background rotation refinement for FlowHMR/ExMR.
+- Capture hands and camera-driven head motion from first-person video with ViDiHand2. Preview MANO hands, optionally fit arms with IK, and export the first-person skeleton as FBX. [ViDiHand2 guide](docs/FIRST_PERSON_ARMS.md)
 - Save projects with separate results for each AI model.
 - Reduce FlowHMR memory use with query-batched attention and optional sparse hand sampling; optional HaMeR refines fingers. See [controls and trade-offs](docs/models/FLOWHMR.md#controls) and [measured time/memory comparisons](docs/PERFORMANCE.md#flowhmr-query-batches-and-four-frame-hands-2026-11-03).
 - Reduce camera-estimation VRAM with default-on **VGGT-Ω OPT** in FlowHMR and automatic MAMMA calibration. It also works in Low Memory mode. [Measured camera VRAM](docs/PERFORMANCE.md#vggt-camera-memory-with-opt)
@@ -310,13 +320,16 @@ motion quality was lower than **ExMR**. It does not support finger tracking.
 | [MAMMA](https://mamma.is.tue.mpg.de/) · multi-view motion capture | SMPL-X | Included | [MAMMA guide](docs/MAMMA.md) |
 | [PromptHMR](https://github.com/yufu-wang/PromptHMR) | SMPL-X | Not generated | [PromptHMR guide](docs/models/PROMPTHMR.md) |
 | [GEM-X](https://github.com/NVlabs/GEM-X) · fast processing, relatively low motion quality in our tests | SOMA Native77 | Included | [GEM-X guide](docs/models/GEMX.md) |
+| [ViDiHand2](https://github.com/NTUYWANG103/ViDiHand) · first-person capture | Hands and camera-driven head, optional arms | Included | [ViDiHand2 guide](docs/FIRST_PERSON_ARMS.md) |
 
 Requires 64-bit Windows, a compatible NVIDIA GPU/driver and OpenGL 4.3.
 Model files are acquired separately; some require registration and license acceptance.
 
 **Installed models and runtimes:** approximately **77.8 GB (72.5 GiB)** for the
-six offline models, including supported add-ons, Blender and FFmpeg, when the GEM-X CUDA files can be shared. Based on the measured inventory, excluding
+six full-body workflows, including supported add-ons, Blender and FFmpeg, when the GEM-X CUDA files can be shared. Based on the measured inventory, excluding
 projects, caches or retained downloads; shared files are counted once.
+ViDiHand2 reuses the installed FlowHMR runtime. Its source and checkpoints
+are outside this inventory.
 
 | Configuration | Runtime | Models | Total |
 | --- | ---: | ---: | ---: |
@@ -324,7 +337,7 @@ projects, caches or retained downloads; shared files are counted once.
 | MAMMA additional files | 6.11 GiB | 3.53 GiB | 9.65 GiB |
 | PromptHMR additional files, Fixed Camera | 6.22 GiB | 6.13 GiB | 12.34 GiB |
 | GEM-X additional files, with CUDA sharing | 2.13 GiB | 7.11 GiB | 9.24 GiB |
-| **Six offline models** | **26.81 GiB** | **45.66 GiB** | **72.46 GiB** |
+| **Six full-body workflows** | **26.81 GiB** | **45.66 GiB** | **72.46 GiB** |
 | PEAR live preview, additional | Small support overlay; shared runtime reused | ~2.84 GiB | ~2.85 GiB |
 
 Including PEAR, the estimated combined model/runtime total is about

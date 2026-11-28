@@ -3,7 +3,7 @@ import os,time,json
 from pathlib import Path
 import numpy as np
 from . import solver as m, stabilize as stab, surface, measured as t, foot_calibration
-from .calibration import desired,reorient_pose
+from .calibration import clavicle_rotations,desired,reorient_pose
 
 def run(folder,kind):
  original_safe=m.source_safe_reach;original_two=m.two_bone
@@ -27,10 +27,16 @@ def _run(folder,kind):
  m.source_safe_reach=safe_reach;m.two_bone=two_bone
  started=time.perf_counter();geo=np.load(OUT/f'{kind}-contact-geometry.npz');target=np.load(OUT/f'{kind}-canonical.npz');rest=target['rest']
  ratio=np.mean(np.linalg.norm(rest[[4,5]]-rest[[1,2]],axis=1)+np.linalg.norm(rest[[7,8]]-rest[[4,5]],axis=1))/np.mean(np.linalg.norm(source['rest'][[4,5]]-source['rest'][[1,2]],axis=1)+np.linalg.norm(source['rest'][[7,8]]-source['rest'][[4,5]],axis=1))
- local=m.baseline(source['world'],source['rest'],rest);local,cal=m.corrected_world(local,m.PARENTS,label,geo)
+ # PMX pelvis and first spine can be siblings with nearly coincident pivots.
+ # Seed the pelvis with the same native rotation used by characterize.
+ pelvis_world=native[:,0] if kind=='pmx' else None
+ local=m.baseline(source['world'],source['rest'],rest,pelvis_world=pelvis_world)
+ local,cal=m.corrected_world(local,m.PARENTS,label,geo)
  root=source['points'][:,0]*ratio;root[:,1]+=rest[0,1]-source['rest'][0,1]*ratio;p,w=m.fk(local,rest,root)
  raw=dict(local=local,root=root,points=p,world=w,rest=rest,names=target['names'],ratio=ratio,**cal)
  base,_=m.characterize(raw,raw,source,native);want=desired(source['world'],neutral,rest)
+ base['world'][:,[13,14]]=clavicle_rotations(source['world'],neutral,base['world'][:,9],source['rest'],rest,
+                                                   pmx=(kind=='pmx'))
  for j in [1,2,4,5]:base['world'][:,j]=want[:,j]
  base['local']=m.local_from_world(base['world']);base['points'],base['world']=m.fk(base['local'],rest,base['root'])
  # Store a rotation-only control before contact correction, same calibration.

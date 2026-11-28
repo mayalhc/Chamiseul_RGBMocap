@@ -34,6 +34,13 @@ def character(args, report):
         raise ValueError('Choose a new FBX or VMD in an existing directory.')
     if fmt == 'vmd' and asset.suffix.lower() != '.pmx':
         raise ValueError('VMD export requires a PMX character.')
+    placement = args.vmd_placement
+    root_bone = args.vmd_root_bone
+    if fmt != 'vmd':
+        if placement is not None:
+            raise ValueError('--vmd-placement requires VMD output.')
+        if root_bone is not None:
+            raise ValueError('--vmd-root-bone requires VMD output.')
     kind = selected_kind(take, args.result)
     if selected_export(take, kind) is None:
         raise ValueError('Prepare the selected source motion before retargeting.')
@@ -60,7 +67,8 @@ def character(args, report):
             result = json.loads((animation / 'complete.json').read_text(encoding='utf-8'))
             process(dict(mode='export', output=str(work), animation=str(animation), takes=result['takes'],
                          files=[str(temporary)], source_name=person['name'], format=fmt,
-                         include_mesh=not args.no_mesh))
+                         include_mesh=not args.no_mesh, vmd_placement=placement or 'original',
+                         vmd_root_bone=root_bone or 'root'))
         publish_output(temporary, target, replace=False)
     finally:
         temporary.unlink(missing_ok=True)
@@ -120,8 +128,9 @@ def stream_take(path, result, root, stack):
         for field in ('asset_file','frames_file'):
             if Path(receipt[field]).name != receipt[field]:
                 raise ValueError('Invalid stream artifact name.')
+        from .export_options import recorded_auto_floor
         with np.load(path / receipt['asset_file'], allow_pickle=False) as asset:
-            rig = StreamRig.mixamo(receipt['names'], asset)
+            rig = StreamRig.mixamo(receipt['names'], asset, recorded_auto_floor(path, result))
         source = path / receipt['frames_file']
     frames = np.load(source, mmap_mode='r', allow_pickle=False)
     stack.callback(frames._mmap.close)
@@ -134,6 +143,7 @@ def stream_take(path, result, root, stack):
 
 def stream(args, report):
     from .bone_stream import BoneStream, PORT
+    from .unreal_bake import BakeFace, BakeTake
     from .cli_workflows import select_takes, selected_kind
     from .motion_tools import selected_export
 
@@ -151,7 +161,11 @@ def stream(args, report):
         from .face_data import FaceArchive
         from .face_neutral import expression_values
         archive = FaceArchive(root)
-        filtered = {ident: expression_values(archive, archive.index[ident], smooth=True) for ident in archive.ids}
+        values = archive.values.copy()
+        for slot in range(len(archive.ids)):
+            values[slot] = expression_values(archive, slot, smooth=True)
+        values.setflags(write=False)
+        archive.values = values
     with ExitStack() as stack:
         takes = []
         for _, path, person in rows:
@@ -191,7 +205,7 @@ def stream(args, report):
             if wait > 0:
                 time.sleep(wait)
             now = first+(ticks % total)/fps
-            actors, faces = {}, {}
+            actors, faces, bake_takes = {}, {}, {}
             received |= sender.connected
             for path, person, state, rig, frames, transform in takes:
                 frame = math.floor((now-state['start'])*state['fps'] + 1e-6)
@@ -200,13 +214,18 @@ def stream(args, report):
                 ident = person['id']
                 key = keys[ident]
                 actors[key] = (key, person['name'], rig, frame, frames[frame].copy(), transform)
-                if archive is not None and ident in filtered:
+                if args.target == 'unreal':
+                    bake_face = (BakeFace(archive, ident, float(state['start']), float(state['fps']))
+                                 if archive is not None and ident in archive.index else None)
+                    bake_takes[key] = BakeTake(Path(frames.filename), len(frames), state['fps'],
+                                               rig, transform, bake_face)
+                if archive is not None and ident in archive.index:
                     slot, sample, source = archive.resolve(path, frame, person=ident, state=state)
                     if sample >= 0:
-                        faces[key] = dict(values=filtered[ident][sample].tolist(), sample=sample,
+                        faces[key] = dict(values=archive.values[slot,sample].tolist(), sample=sample,
                                           source_frame=source, tracked=bool(archive.valid[slot,source]))
             if args.target == 'unreal':
-                sender.publish(tuple(actors.values()), faces=faces)
+                sender.publish(tuple(actors.values()), faces=faces, takes=bake_takes)
             else:
                 sender.publish(tuple(actors.values()), tuple(keys.values()))
                 from queue import Empty

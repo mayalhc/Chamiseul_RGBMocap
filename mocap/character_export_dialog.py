@@ -20,6 +20,24 @@ class CharacterExportDialog(QDialog):
         index=self.format.findData(default_format)
         if index>=0:self.format.setCurrentIndex(index)
         form.addRow('Format',self.format)
+        self.position_label = QLabel('Position')
+        self.vmd_placement = QComboBox()
+        self.vmd_placement.addItem('Keep original position', 'original')
+        self.vmd_placement.addItem('Place at origin', 'origin')
+        self.vmd_placement.addItem('In Place', 'in-place')
+        self.position_label.setBuddy(self.vmd_placement)
+        self.vmd_placement.setToolTip('Place at origin centers the first frame and keeps travel. In Place removes horizontal root travel. Both keep height and rotation.')
+        form.addRow(self.position_label, self.vmd_placement)
+        self.root_motion_label = QLabel('Root Motion Bone')
+        self.vmd_root_bone = QComboBox()
+        self.vmd_root_bone.addItem('Current root', 'root')
+        self.vmd_root_bone.addItem('Center (センター)', 'center')
+        self.root_motion_label.setBuddy(self.vmd_root_bone)
+        self.vmd_root_bone.setToolTip(
+            'Center puts the root translation and rotation on センター, leaving the master root free for placement in MMD. '
+            'The PMX model must have a compatible Center hierarchy.'
+        )
+        form.addRow(self.root_motion_label, self.vmd_root_bone)
         self.mesh=QCheckBox('Include character mesh');self.mesh.setChecked(True)
         self.mesh.setToolTip('Checked: save the character mesh and skeleton animation. Unchecked: save only the skeleton and animation.')
         layout.addWidget(self.mesh)
@@ -46,10 +64,15 @@ class CharacterExportDialog(QDialog):
         self.kept_choices.clear()
 
     def remembered_controls(self):
-        return dict(format=self.format,include_mesh=self.mesh,**self.face_export.controls())
+        return dict(format=self.format, include_mesh=self.mesh, vmd_placement=self.vmd_placement,
+                    vmd_root_bone=self.vmd_root_bone, **self.face_export.controls())
 
     def update_format(self):
         style=self.format.currentData();vmd=style=='vmd';self.mesh.setVisible(not vmd)
+        self.position_label.setVisible(vmd)
+        self.vmd_placement.setVisible(vmd)
+        self.root_motion_label.setVisible(vmd)
+        self.vmd_root_bone.setVisible(vmd)
         notes={'vmd':'Motion only, sampled at 30 fps for the same PMX model. Body and finger animation is saved; facial animation and physics are not generated.',
                'glb':'glTF binary: mesh, skeleton and animation in one file for Blender, Unity, Godot and web viewers. Each take is saved as a separate file.'}
         self.note.setText(notes.get(style,'Save the retargeted motion. Each take is saved as a separate file.'))
@@ -65,6 +88,9 @@ class CharacterExportDialog(QDialog):
         self.fit_note()
 
     def options(self):
-        style=self.format.currentData()
-        return dict(format=style,include_mesh=style in {'fbx','glb'} and self.mesh.isChecked(),
-                    **self.face_export.options())
+        fmt = self.format.currentData()
+        options = dict(format=fmt, include_mesh=fmt in {'fbx','glb'} and self.mesh.isChecked(), **self.face_export.options())
+        if fmt == 'vmd':
+            options['vmd_placement'] = self.vmd_placement.currentData()
+            options['vmd_root_bone'] = self.vmd_root_bone.currentData()
+        return options
