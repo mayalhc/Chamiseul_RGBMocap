@@ -10,7 +10,7 @@ def stamp(paths):
     return {str(p):[p.stat().st_size,p.stat().st_mtime_ns] for p in paths}
 
 
-def support_heights(project,kind,weights,n):
+def support_heights(project,kind,weights,n,placement=None):
     """Lowest sole height per frame, sampled from the registered surface in chunks."""
     from mocap.project_storage import resolve_reference
     project=Path(project);mi=json.loads((project/(kind+'_mesh.json')).read_text(encoding='utf8'))
@@ -30,7 +30,9 @@ def support_heights(project,kind,weights,n):
             posed=template+np.einsum('tb,bvc->tvc',f[:,1366:1386],shapes)+np.einsum('tp,pvc->tvc',f[:,880:1366],poses)
             transform=np.einsum('vj,tjk->tvk',skinning,f[:,:880].reshape(-1,55,16)).reshape(-1,len(use),4,4)
             vertices=np.einsum('tvij,tvj->tvi',transform[:,:,:3,:3],posed)+transform[:,:,:3,3]+f[:,-3:,None].transpose(0,2,1)
-            for s in (0,1):heights[a:a+len(f),s]=vertices[:,pick[s],1].min(1)
+            # A shared-camera placement moves the surface before its height is read.
+            y=vertices[...,1] if placement is None else vertices@placement[1,:3]+placement[1,3]
+            for s in (0,1):heights[a:a+len(f),s]=y[:,pick[s]].min(1)
     finally:
         frames._mmap.close()
     return heights
@@ -103,23 +105,37 @@ def prepare(project,kind,out):
         with np.load(contacts) as c:
             for side,a,b,*_ in c['segments']:active[max(0,int(a)):min(n,int(b)),int(side)]=True
     settings=json.loads(correction.read_text(encoding='utf8')) if correction.exists() else {}
+    shared=settings.get('shared_floor') or {}
+    placement=None
+    if shared.get('camera_aligned'):
+        from mocap.scene_camera import validate_transform
+        placement=validate_transform(shared['local_to_shared'])
+        rotation, offset=placement[:3,:3], placement[:3,3]
+        points=points@rotation.T+offset
+        world=rotation@world
+        native=rotation@native
     floor=float(settings.get('floor',0.));origin=points[0,0].copy();origin[1]=floor
     # Registered surface evidence is independent of world translation.
     # Surface support heights are only consumed by multi-level correction.
-    level=settings.get('mode',settings.get('correction_mode'))=='multi_level'
+    multi_level=settings.get('mode',settings.get('correction_mode'))=='multi_level'
     heights=None
     if topology=='smplh':
         raw=np.load(project/info['raw_file'],mmap_mode='r')
         ep=native_endpoints(raw)
-        if level:
+        if multi_level:
             heights=np.empty((n,2))
             for s in [0,1]:
                 ids=np.flatnonzero(weights[:,[7+s,10+s]].sum(1)>.7)
-                for a in range(0,n,128):heights[a:a+128,s]=raw[a:a+128,ids,1].min(1)
+                for a in range(0,n,128):
+                    vertices_block=raw[a:a+128,ids]
+                    y=vertices_block[...,1] if placement is None else vertices_block@rotation[1]+offset[1]
+                    heights[a:a+128,s]=y.min(1)
         raw._mmap.close()
     else:
         ep,_=smplx_endpoints(project,kind,n)
-        if level:heights=support_heights(project,kind,weights,n)
+        if multi_level:heights=support_heights(project,kind,weights,n,placement)
+    if placement is not None:
+        ep=ep@rotation.T+offset
     points-=origin
     fitted=confidence_solve(points,native,neutral[:22],ep,fps)[0]
     ep0=surface.endpoints(vertices,topology)[None]
@@ -129,7 +145,8 @@ def prepare(project,kind,out):
         basis=reference_frame(neutral[k]-neutral[h]);F.append(fitted[:,h]@basis);F0.append(fitted0[h]@basis)
     from .solver import local_from_world
     extra={}
-    if settings.get('mode',settings.get('correction_mode'))=='multi_level':extra['support_height']=heights-floor
+    if multi_level:extra['support_height']=heights-floor
+    if placement is not None:extra['contact_world']=placement
     np.savez(out/'motion-source.npz',names=info['names'][:22],parents=PARENTS,rest=rest,points=points,world=world,local=local_from_world(world),origin=origin,fps=fps,**extra)
     np.savez(out/'motion-source-contacts.npz',active=active,fps=fps)
     np.savez(out/'motion-source-neutral.npz',vertices=vertices,rest=neutral,faces=body['f'],weights=weights,native_world=native)
@@ -140,4 +157,5 @@ def prepare(project,kind,out):
     (out/'sources.json').write_text(json.dumps([dict(label='motion',folder=str(project),info=info)]),encoding='utf8')
     frames._mmap.close();asset.close();body.close()
     if stamp(paths)!=before:raise ValueError('Source motion changed while preparing retargeting. Retry after processing finishes.')
-    return dict(source_stats=before,frames=n,fps=fps,origin=origin.tolist(),result=kind,model=model)
+    return dict(source_stats=before,frames=n,fps=fps,origin=origin.tolist(),result=kind,model=model,
+                **({'shared_camera_contacts': True} if placement is not None else {}))

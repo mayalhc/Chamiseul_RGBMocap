@@ -11,6 +11,20 @@ order and saved state in sync in `mocap/workflow_jobs.py` and
 PromptHMR. Keep Qt viewport rendering in the preview helper. Do not introduce
 GUI dependencies into model workers or change their numerical defaults.
 
+## Shared camera adjustment
+
+**Adjust Camera** for ExMR, GVHMR and FlowHMR saves one optional placement at
+the root of a shared **Find person** scene. A scene can hold one or more actors.
+The saved placement is tied to the original camera reference. Keep raw
+reconstruction and per-take transforms intact. Apply the same placement to the
+camera path, all reconstructed takes, and downstream preview and export paths.
+When Motion Correction is enabled, resolve the common floor and recompute
+contacts in the adjusted world. Solve linked character contacts in that same
+space, then write the bake in take coordinates for preview and export. Existing
+adjustments remain valid when Prepare Preview replaces derived joints or meshes.
+Tie placement validity to the saved camera reference and its reconstruction.
+See the [manual camera guide](USER_GUIDE.md#adjust-the-camera-and-motion-together).
+
 ## Start and update
 
 Use the Windows commands on `main`. For platform-specific setup and current
@@ -180,6 +194,7 @@ Use **Model Manager** for the selected model and add-ons. Automatic download may
 | `install.cmd` | Base GUI, ExMR/FlowHMR/GVHMR and supported add-ons, PEAR shared support, Blender, FFmpeg, native correction | See the base installation guide; no PromptHMR/MAMMA native build |
 | `Setup_MAMMA.cmd` | Optional independent MAMMA runtime | VS 2022 C++ tools/Windows SDK, CUDA Toolkit 12.8, provider license review |
 | `Setup_PromptHMR.cmd` | Optional independent PromptHMR runtime | Same build tools, separate provider license review; MAMMA/SDF not required |
+| `Setup_FastCam.cmd` | Optional PromptHMR world optimization | Git on PATH and separate license acceptance. Can also be selected in PromptHMR setup. |
 | `Setup_GEMX.cmd` | Optional GEM-X Windows runtime | Reuses the pinned ExMR CPython and compatible CUDA DLLs, keeps its own inference packages, verifies CUDA. No compiler required. |
 | `Setup_SAM31.cmd` | Optional SAM 3.1 Find person tracker for ExMR, FlowHMR and GVHMR on Windows | Base ExMR profile, Git, internet, upstream terms review and NVIDIA CUDA with native bfloat16. Uses pinned wheels and a separate overlay. |
 | `Setup_ViDiHand2.cmd` | Optional first-person tracking source | Installed FlowHMR profile, Git on PATH, Internet access for the source and working CUDA BF16 attention. Checkpoints are managed separately. |
@@ -356,6 +371,22 @@ motion and the native raw result. Older published finger poses need Reconstruct
 3D with a verified inference cache; Prepare Preview alone does not republish them. Optional contact
 correction is a subsequent intentional pose change. Preserve other runtimes.
 
+### PromptHMR GeoCalib and FastCam
+
+The two GeoCalib variants use the verified shared camera-alignment support and
+`pear_geocalib` checkpoint. The SPEC variants retain CamCalib. Moving Camera
+uses DroidCalib and Metric3D with either gravity source.
+
+FastCam is an optional world stage for PromptHMR. The setup saves the pinned
+license hash after opt-in, and `install.cmd` and `update.cmd` verify or repair
+that managed source after committing the base runtime. A license change needs
+a new confirmation. A verified earlier managed copy can be adopted. Report
+an optional repair failure in `.setup/git-components.json` and keep the base
+installation ready. Keep the native PromptHMR result as the default, preserve
+previous generations on failure, and verify pose cache reuse only for matching
+video, trim, people, camera, gravity, model and runtime inputs.
+[PromptHMR guide](models/PROMPTHMR.md#optional-fastcam-world-correction)
+
 ### PromptHMR moving-camera extension
 
 `Setup_PromptHMR.cmd` asks separately whether to prepare camera support. Keep
@@ -449,7 +480,7 @@ for RIFE. MAMMA keeps a common 30 fps grid for mixed camera rates. See
 2. For ExMR, FlowHMR and GVHMR with multiple people, use **Find person** and check the desired rows; without it, automatic tracking selects one person and can switch identity on overlap. PromptHMR tracks people jointly during reconstruction; its People setting is a maximum count and Interaction Prompt is optional. MAMMA instead detects and matches people during reconstruction; Find person is hidden and its People setting controls the count. A checked row controls visibility and ExMR/FlowHMR/GVHMR processing targets; the selected row controls the current timeline and contact edits.
 3. Choose camera and processing settings, then **Reconstruct 3D**. Processing runs on a 30 fps working clip, without changing the original video. Progress and cancellation are in the app. **Prepare Preview** rebuilds previews from existing motion without rerunning inference.
 4. Review motion and contacts. **Enable Correction** selects corrected output; Foot defaults on and Hand off for new work. Flat Ground uses a common floor; Multi Level retains inferred contact heights and does not reconstruct terrain. Inspect automatic contacts; hand contacts represent support, not hanging/object tracking.
-5. Edit L/R foot and hand intervals on the timeline, then **Apply Correction**. Pending changes are not applied until then; stale corrected export is blocked. Applying also refreshes linked retargeted characters. Correction and preview do not require fresh AI inference.
+5. Edit the fixed foot and hand tracks or expand **Body** to edit its 12 regions, then **Apply Correction**. Pending changes are not applied until then; stale corrected export is blocked. Applying also refreshes linked retargeted characters. Correction and preview do not require fresh AI inference.
 6. Open **File > Export...** and select FBX, BVH or Blender. Use **Export scope** to choose the current take, all takes for checked people, or individual takes through **Choose takes…**. A blocked export lists each affected person and frame range with the cause and next action. FBX and BVH save separate files for separate takes. Blender can also combine the selected takes in one file; MAMMA whole-scene export keeps the original timeline and all calibrated cameras. The BVH profile renames joints in the exported copy when Biped is selected. An optional leading reference frame shifts the exported motion by one frame and follows the FBX A/T reference-pose choice. Character exports have their own FBX/VMD dialog.
 
 See [the full workflow and controls](USER_GUIDE.md#start-here). Do not confuse viewport toggles, automatic detection and applied motion corrections. No general scene geometry or collision reconstruction is implied.
@@ -462,6 +493,30 @@ the only publisher of leg rotations. Planning-limit warnings are real residual
 notices. Existing saved previews are not automatically replaced; use Apply
 Correction to recompute without inference. See the v9 measurements and limits
 in [validation](VALIDATION.md#contact-correction-v9-coherent-root-and-swing-transitions-2026-10-30).
+
+Body Contact (`body_contact`, default off) uses skin regions from SMPL-X,
+SMPL-H and SOMA in Flat Ground. Knee, shin, upper thigh and buttock, pelvis,
+and elbow and forearm probes feed the existing hooks in
+`correct_arrays(..., body=...)`. They use the selected Lock Preset. Body
+Contact off must preserve the v9 result bit for bit.
+
+After the elbow and palm passes, `body_contacts.finish()` checks the head and
+left and right shoulders. SMPL-X and SMPL-H resample their skin in bounded
+batches. The SOMA bridge carries the sampled points with their joint frames
+until the native bake. The upper-body lift changes only root Y and caps
+the addition at 18 cm and 3 cm per frame at 30 fps. Applied hand and foot
+intervals have a zero lift budget. Preserve their root and joint poses when
+changing this pass.
+
+The correction report stores `body_contacts` segments and upper-body
+clearance statistics. The preview loaders read sparse segments once and
+use them to display red points and discs on the correction floor under
+**Lock**. Keep contact overlays tied to the applied result and source frame
+of each take. Manual timing stores foot, hand and body tracks in the same
+contact revision. A missing lane uses automatic timing and an empty override
+suppresses that lane. The **Body** timeline toggle also controls viewport
+region names. See the [user workflow](USER_GUIDE.md#body-contact) and the
+[FlowHMR roll comparison](VALIDATION.md#body-contact-roll-comparison).
 
 ### Treadmill and walking-pad root motion
 
@@ -1062,7 +1117,7 @@ The app uses separate runtime profiles to maintain compatibility, with bounded b
 - MAMMA inputs/UI: `mocap/mamma_inputs.py`, `mamma_ui.py`; processing: `mamma_pipeline.py`, `mamma_camera.py`, `mamma_publish.py`, `mamma_body.py`; runtime/assets: `mamma_runtime.py`, `mamma_manager.py`, `mamma_models.py`, `installer/mamma-runtime-lock.json`, `tools/setup_mamma.py`. Follow [the native-build runbook](MAMMA_AGENT_SETUP.md) instead of guessing module build commands.
 - PromptHMR UI/pipeline: `mocap/prompthmr_ui.py`, `prompthmr_pipeline.py`, `prompthmr_cache.py`, `prompthmr_publish.py`, `prompthmr_scene.py`; runtime/assets: `prompthmr_runtime.py`, `prompthmr_manager.py`, `prompthmr_models.py`, `prompthmr_worker_boot.py`, `installer/prompthmr-runtime-lock.json`, `installer/prompthmr_adapters.py`, `installer/verify_prompthmr.py`, `tools/setup_prompthmr.py`. Follow the separate setup/verification steps above.
 - ViDiHand2: `mocap/first_person/` owns runtime configuration, tracking, arm IK, camera alignment and the saved rig. Check the regular workspace, Model Manager and native FBX when changing the take format. [ViDiHand2 verification guidance](#vidihand2-first-person-capture)
-- Project storage: `project_storage.py`, `project_workspace.py`, `project_save.py`; contact correction: `correction.py`, `contact_trajectory.py`, `contact_pose_plan.py`, `contact_arm_plan.py`.
+- Project storage: `project_storage.py`, `project_workspace.py`, `project_save.py`; contact correction: `correction.py`, `contact_trajectory.py`, `contact_pose_plan.py`, `contact_arm_plan.py`, `body_contacts.py`.
 - Source mesh / bone fit and preview: `source_animation.py`, `source_surface.py`, `surface_roll.py`, `preview_data.py`, `viewer.py`, `viewport.py`; source export: `fbx_export.py`, `fbx_writer.py`, `scene_export.py`.
 - Character pipeline: `mocap/retarget/` plus `character_data.py` and `character_ui.py`; Blender backend and model-specific constraints must be considered separately from source-person export.
 - Installation/update: `install.cmd`, `update.cmd`, `tools/git_bootstrap.ps1`, `tools/git_managed_install.py`, `tools/git_update.py`, `installer/runtime-lock.json`. Native correction source/build instructions: [developer-build/motion-correction](../developer-build/motion-correction/README.md).

@@ -2,6 +2,70 @@
 
 Historical PEAR results below describe earlier versions. For current real-time tracking, use [RGB MoCap Live](https://github.com/toyxyz/rgbmocap_live).
 
+## Manual camera adjustment in shared scenes
+
+- The Windows editor exercised camera Apply, Cancel and Reset with one- and
+  two-person ExMR scenes and a two-person FlowHMR scene. The standard
+  single-take ExMR editor still opened its camera controls. The rigid transform
+  preserved relative actor placement, and the saved inference files retained
+  their timestamps.
+- ExMR and FlowHMR recalculated contacts for both actors against one adjusted
+  floor. GVHMR coverage used a synthetic shared-camera fixture to check
+  projection, floor invalidation and Reset.
+- Blender 4.5 reopened a combined two-person export with one camera and two
+  armatures. The checks also covered BVH, FBX character export, character
+  import and retarget, and the stream pose payload. A regression test verifies
+  that Reset blocks export of outdated corrected character motion.
+
+### Character floor alignment after a camera edit
+
+- On a saved 285-frame FlowHMR scene with two PMX characters, maximum sole
+  height error during active contacts fell from 169.3 to 1.48 mm and from
+  146.3 to 1.06 mm. The adjusted scene floor was the reference for both
+  measurements.
+- With correction enabled, Apply and Reset rebuilt both existing character
+  animations. Retargeting after camera adjustment matched the automatic
+  rebuild. With correction disabled, Reset preserved existing character
+  bakes and a manual retarget produced equal poses. Prepare Preview retained
+  the saved camera adjustment, and inference file timestamps matched before
+  and after the test. The final run exported FBX and VMD successfully.
+- The ExMR check reused both 443-frame SMPL-X takes in an adjusted scene.
+  Source joint positions matched the shared transform, and both takes
+  retargeted to a Mixamo rig with fixed bone lengths.
+
+## Body Contact roll comparison
+
+Ran two 30 fps FlowHMR takes through the Windows correction and preview
+paths with Foot and Hand on. Each comparison reused the same saved
+reconstruction, floor and Normal preset. The measurements are the deepest
+mesh point below the correction floor in each take.
+
+| Take | Frames | Maximum penetration, earlier → head and shoulder clearance | Frames with over 3 cm penetration |
+| --- | ---: | ---: | ---: |
+| Side-view forward-roll tutorial | 367 | 21.0 → 5.5 cm | 88 → 29 |
+| Front-view mat rolls | 404 | 39.3 → 21.9 cm | 80 → 73 |
+
+Existing hand and foot intervals and locked poses matched in the paired
+runs. The second take still had 21.3 cm of head penetration at 9.03 s.
+The maximum frame-to-frame change in the added Body Contact root offset
+increased from 1.6 to 3.2 cm in the side view and fell from 5.2 to 2.5 cm
+in the front view. Shoulder candidates appeared in both clips. Each
+remained more than 2.5 cm from the floor after correction. The desktop
+preview was checked for the red head marker and floor disc at frame 272
+in the second take.
+
+### Editable Body tracks and viewport labels
+
+- The Windows workspace shows the first two body tracks on expand in the
+  default layout. The hand and foot tracks stay visible. The checks cover
+  independent track edits, automatic reset, undo and redo, and contact labels
+  on active points in single- and two-person views.
+- The saved FlowHMR roll retained automatic left-foot timing while the right
+  foot and head were suppressed and a left-knee interval was set. The edit
+  blocked stale corrected export. Applying correction rebuilt a current BVH.
+- A saved 90-frame ExMR take applied a right-knee interval and suppressed
+  head contact. Both model checks reused the original motion tensors.
+
 ## Clavicle retargeting and motion export round trips
 
 - Re-baked a 1,675-frame FlowHMR take to PMX, Mixamo and VRM targets in

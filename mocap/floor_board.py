@@ -421,6 +421,11 @@ def scene_floor(root, context, verbose=None, anchor=None):
         return None, None
     reference = np.asarray(context['reference'], np.float64)
     value, detail = _measured(record, reference, anchor)
+    alignment = context.get('camera_alignment')
+    if value is not None and alignment is not None:
+        # The scene camera was adjusted by hand: the floor moves with it.
+        placement = np.asarray(alignment, np.float64)
+        value = float(placement[1, 1] * value + placement[1, 3])
     return value, dict(detail, anchor_take=name)
 
 

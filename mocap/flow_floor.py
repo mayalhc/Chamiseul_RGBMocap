@@ -19,12 +19,17 @@ def resolve(root,options):
             height=float(measured)
             method='One common plane measured from the floor reference board in the scene video'
     if options['auto_floor'] and board is None:
+        alignment=context.get('camera_alignment')
+        rotation=np.asarray(alignment)[:3,:3] if alignment is not None else None
+        offset=np.asarray(alignment)[:3,3] if alignment is not None else None
         rows=context['actors'];budget=max(2,min(512,8192//max(1,len(rows))));estimates={}
         for row in rows:
             project=safe_child(root,row['project']);params,geometry,roots,quats,confidence=motion_geometry(project)
             fps=float(read_people_json(project/'project.json')['fps']);values=[]
             for first,end in sample_windows(len(roots),budget):
                 probes=geometry.sample(roots[first:end],quats[first:end])[0]
+                if rotation is not None:
+                    probes=probes @ rotation.T + offset
                 active=prepare_contacts(probes,confidence[first:end],fps,preset='normal')[0]
                 heights=probes[...,1].reshape(-1,2,2).min(2)
                 if active.any():values.extend(heights[active].tolist())

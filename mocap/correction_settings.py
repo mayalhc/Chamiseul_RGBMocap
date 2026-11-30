@@ -37,11 +37,14 @@ def correction_options(options=None):
     pelvis = float(options.get('pelvis_offset', 0.))
     if not math.isfinite(pelvis) or abs(pelvis) > .25:
         raise ValueError('Pelvis height offset must be between -0.25 and +0.25 meters')
-    result={'auto_floor': auto, 'floor': floor, 'preset': preset, 'pelvis_offset': pelvis, 'mode':mode, 'foot_lock':bool(options.get('foot_lock',True)), 'hand_lock':bool(options.get('hand_lock',False))}
+    result={'auto_floor': auto, 'floor': floor, 'preset': preset, 'pelvis_offset': pelvis, 'mode':mode, 'foot_lock':bool(options.get('foot_lock',True)), 'hand_lock':bool(options.get('hand_lock',False)),
+            'body_contact':bool(options.get('body_contact',False))}
     # Only an enabled board is recorded, so existing receipts and signatures of
     # projects that never used one stay valid.
     if options.get('floor_board'):result['floor_board']=True
-    if options.get('occlusion_fill', True):result['occlusion_fill']=True
+    # Recorded either way: an omitted key reads as "on", which would switch the
+    # option back on the next time these settings are loaded.
+    result['occlusion_fill']=bool(options.get('occlusion_fill', True))
     return result
 
 
