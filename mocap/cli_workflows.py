@@ -476,6 +476,10 @@ def correct(args, report):
         base = state.get('correction')
         if group is not None and read_config(root) is not None:
             base = effective_options(path, state)
+            # The group's floor is authoritative: a take saved before the board
+            # was switched off must not switch it on again.
+            if not read_config(root).get('floor_board'):
+                base.pop('floor_board', None)
         _, options, mode = chosen_settings(args, state, base)
         if compute is None:
             compute = mode

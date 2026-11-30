@@ -28,8 +28,10 @@ def floor_options(options):
     auto=bool(options.get('auto_floor',False))
     value=0. if auto else float(options.get('floor',0.))
     if not math.isfinite(value):raise ValueError('Shared floor height must be finite')
-    # Preserve legacy flat-plane receipt signatures.
-    return dict(auto_floor=auto,floor=value,**({'mode':mode} if mode!='flat' else {}))
+    # Preserve legacy flat-plane receipt signatures: optional keys are recorded
+    # only when they differ from the default.
+    return dict(auto_floor=auto,floor=value,**({'mode':mode} if mode!='flat' else {}),
+        **({'floor_board':True} if options.get('floor_board') else {}))
 
 
 def read_config(root):

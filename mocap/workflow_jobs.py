@@ -15,6 +15,8 @@ def correction_arguments(options, *, floor_last=False):
              '--pelvis-offset', str(options['pelvis_offset'])]
     if not options.get('occlusion_fill'):
         locks += ['--occlusion-fill', '0']
+    if options.get('floor_board'):
+        locks += ['--floor-board', '1']
     return locks + floor if floor_last else floor + locks
 
 
