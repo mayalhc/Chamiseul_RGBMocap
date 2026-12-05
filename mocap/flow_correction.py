@@ -16,7 +16,7 @@ def code_identity():
     from .paths import ROOT
     from .resource_cache import code_hash
     return {name:(code_hash if name=='flow_correction.py' else sha256)(ROOT/'mocap'/name) for name in
-        ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','scene_floor.py','body_contacts.py')}
+        ('flow_correction.py','flow_floor.py','correction.py','multilevel_contacts.py','stay_in_place.py','hand_lock.py','contact_trajectory.py','contact_arm_plan.py','palm_contact.py','contact_pose_plan.py','contact_temporal_root.py','anatomical_ik.py','correction_settings.py','foot_contacts.py','scene_floor.py','body_contacts.py')}
 
 
 def contact_probabilities(params,n):
@@ -31,7 +31,7 @@ def contact_probabilities(params,n):
 
 class SoleGeometry:
     """Exact upstream SMPL-H LBS (no pose blend), bounded foot-only surface."""
-    def __init__(self,body,shape,body_contacts=False):
+    def __init__(self,body,shape,body_contacts=False,hands=False):
         import torch
         self.parents=body.parents.tolist()
         with torch.inference_mode():
@@ -61,6 +61,12 @@ class SoleGeometry:
             ids=np.unique(np.concatenate([regions[k] for k in self.body_layout])) if regions else np.zeros(0,int)
             self.body_groups=[np.searchsorted(ids,regions[k]) for k in self.body_layout]
             self.body_skin=(shaped[ids],roles[ids])
+        self.hand_points=None
+        if hands:
+            # Hand Floor Guard: palm and finger points in the wrist frames (the neutral pose has unrotated wrists).
+            from .body_contacts import hand_points,hand_vertices,role_weights
+            ids=hand_vertices(role_weights(weights,self.parents))
+            if ids is not None:self.hand_points=hand_points(shaped[ids],self.rest)
 
     def skin(self,root,quat,shaped,weights):
         from .correction import fk
@@ -83,7 +89,7 @@ class SoleGeometry:
         return np.stack(probes,1),vertices
 
 
-def motion_geometry(project,body=None,body_contacts=False):
+def motion_geometry(project,body=None,body_contacts=False,hands=False):
     from .flow_backend import load_tensor,validate_motion
     from .models import BY_KEY
     from flowhmr.core.bodymodels.smpl_skeleton import SMPLMesh
@@ -91,7 +97,7 @@ def motion_geometry(project,body=None,body_contacts=False):
     from .flow_export import proper_rotations
     params=load_tensor(Path(project)/'hmr4d_results.pt');n=params['trans'].shape[1];validate_motion(params,n)
     body=body if body is not None else SMPLMesh(model_path=str(BY_KEY['smplh'].path))
-    geometry=SoleGeometry(body,params['shapes'].reshape(1,16),body_contacts)
+    geometry=SoleGeometry(body,params['shapes'].reshape(1,16),body_contacts,hands)
     local=proper_rotations(rot6d_to_rotation_matrix(params['rot6d'][0,:,:22]).numpy())
     quat=Rotation.from_matrix(local.reshape(-1,3,3)).as_quat().reshape(n,22,4)[...,[3,0,1,2]].astype(np.float32)
     roots=params['trans'][0].numpy()+geometry.rest[0]
@@ -115,8 +121,9 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     sources={'hmr4d_results.pt':file_stat(project/'hmr4d_results.pt')}
     state=json.loads((project/'project.json').read_text(encoding='utf-8'));fps=float(state['fps'])
     options=effective_options(project,state)
-    from .body_contacts import BodyContacts,enabled,finish,WARNING
-    params,geometry,roots,quats,probabilities=motion_geometry(project,body_contacts=enabled(options));n=len(roots)
+    from .body_contacts import BodyContacts,enabled,finish,options_config,WARNING
+    params,geometry,roots,quats,probabilities=motion_geometry(project,body_contacts=enabled(options),
+                                                             hands=enabled(options) and options['hand_floor_guard']);n=len(roots)
     shared=binding(project,state,None);floor=shared['floor'] if shared else None if options['auto_floor'] else options['floor']
     alignment=read_alignment(project)
     placement=shared['local_to_shared'] if shared and shared.get('camera_aligned') else alignment
@@ -133,28 +140,33 @@ def run(project,emit=lambda *a,**k:None,result='corrected_initial'):
     if not options['foot_lock']:ranges=[[],[]]
     probes=np.empty((n,4,3),np.float32)
     for first in range(0,n,128):probes[first:first+128]=geometry.sample(roots[first:first+128],quats[first:first+128])[0]
-    plan=None
+    from .stay_in_place import prepare as prepare_stay_in_place
+    plan=body_probes=None
     if geometry.body_layout:
         body_probes=np.empty((n,len(geometry.body_layout),3));body_level=np.empty((n,len(geometry.body_layout)))
         for first in range(0,n,128):
             body_probes[first:first+128],body_level[first:first+128]=geometry.body_sample(roots[first:first+128],quats[first:first+128])
+    stay_plan=prepare_stay_in_place(options,roots,probes,probabilities,fps,floor,ranges,body_probes)
+    if geometry.body_layout:
         plan=BodyContacts(body_probes,geometry.body_layout,fps,level=body_level,preset=options['preset'],
-                          ranges=body_overrides(body_ranges))
+                          ranges=body_overrides(body_ranges),config=options_config(options))
     # Mark before publishing any payload; interrupted generations cannot export.
     begin_update(project,kind,'correct')
     out_root,out_quat,report=correct_arrays(geometry.rest[:22],roots,quats,probes,probabilities,fps,floor,
-        preset=options['preset'],contact_ranges=ranges,pelvis_offset=options['pelvis_offset'],mode=options['mode'],foot_enabled=options['foot_lock'],emit=emit,body=plan)
+        preset=options['preset'],contact_ranges=ranges,pelvis_offset=options['pelvis_offset'],mode=options['mode'],foot_enabled=options['foot_lock'],emit=emit,body=plan,stay_plan=stay_plan)
     from .hand_lock import apply as apply_hands
     report['hand_lock']=apply_hands(geometry.rest[:22],roots,quats,out_root,out_quat,geometry.palm_offsets,fps,options['mode'],report['floor'],options['preset'],hand_ranges,options['hand_lock'],emit)
     report['warning']=' '.join(filter(None,(report['warning'],report['hand_lock']['warning'])))
     arms=bool(report['hand_lock']['contacts'])
-    if plan is not None:arms=finish(plan,out_root,out_quat,report,sample_body=geometry.body_sample) or arms
+    if plan is not None:arms=finish(plan,out_root,out_quat,report,sample_body=geometry.body_sample,hand_points=geometry.hand_points) or arms
     if options['body_contact'] and options['mode']!='flat':report['warning']=' '.join(filter(None,(report['warning'],WARNING)))
     # Body supports move the root and legs even without a foot contact.
     legs=bool(report['contacts']) or (plan is not None and bool(plan.active.any()))
     after=np.empty_like(probes)
     for first in range(0,n,128):after[first:first+128]=geometry.sample(out_root[first:first+128],out_quat[first:first+128])[0]
-    active,anchors,*_=prepare_contacts(probes,probabilities,fps,floor,options['preset'],ranges,options['mode'])
+    contact_plan=(stay_plan.contacts if stay_plan is not None else
+        prepare_contacts(probes,probabilities,fps,floor,options['preset'],ranges,options['mode']))
+    active,anchors=contact_plan[:2]
     report.update(sole_metrics(probes,after,probabilities,active,anchors,report['segments'],fps,options['preset'],report['floor'],options['mode']))
     report['warning']=' '.join(filter(None,(report['warning'],warning)))
     if (report['full_lock_surface_error_max_m'] or 0)>.01 or report['contact_sole_penetration_over_1cm']:

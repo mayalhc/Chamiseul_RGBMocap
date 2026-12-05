@@ -38,6 +38,9 @@ class CharacterExportDialog(QDialog):
             'The PMX model must have a compatible Center hierarchy.'
         )
         form.addRow(self.root_motion_label, self.vmd_root_bone)
+        self.vmd_foot_ik = QCheckBox('Export Foot IK (Experimental)')
+        self.vmd_foot_ik.setToolTip('Save editable foot IK keys for compatible PMX rigs. Keep the baked leg pose where IK would change the knee direction.')
+        form.addRow(self.vmd_foot_ik)
         self.mesh=QCheckBox('Include character mesh');self.mesh.setChecked(True)
         self.mesh.setToolTip('Checked: save the character mesh and skeleton animation. Unchecked: save only the skeleton and animation.')
         layout.addWidget(self.mesh)
@@ -65,7 +68,7 @@ class CharacterExportDialog(QDialog):
 
     def remembered_controls(self):
         return dict(format=self.format, include_mesh=self.mesh, vmd_placement=self.vmd_placement,
-                    vmd_root_bone=self.vmd_root_bone, **self.face_export.controls())
+                    vmd_root_bone=self.vmd_root_bone, vmd_foot_ik=self.vmd_foot_ik, **self.face_export.controls())
 
     def update_format(self):
         style=self.format.currentData();vmd=style=='vmd';self.mesh.setVisible(not vmd)
@@ -76,6 +79,7 @@ class CharacterExportDialog(QDialog):
         notes={'vmd':'Motion only, sampled at 30 fps for the same PMX model. Body and finger animation is saved; facial animation and physics are not generated.',
                'glb':'glTF binary: mesh, skeleton and animation in one file for Blender, Unity, Godot and web viewers. Each take is saved as a separate file.'}
         self.note.setText(notes.get(style,'Save the retargeted motion. Each take is saved as a separate file.'))
+        self.vmd_foot_ik.setVisible(vmd)
         self.layout().activate()
         self.fit_note()
         self.adjustSize()
@@ -93,4 +97,5 @@ class CharacterExportDialog(QDialog):
         if fmt == 'vmd':
             options['vmd_placement'] = self.vmd_placement.currentData()
             options['vmd_root_bone'] = self.vmd_root_bone.currentData()
+            options['vmd_foot_ik'] = self.vmd_foot_ik.isChecked()
         return options

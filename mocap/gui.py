@@ -20,9 +20,10 @@ import traceback
 
 from PySide6.QtCore import QElapsedTimer, QEvent, QProcess, QProcessEnvironment, QTimer, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QKeySequence, QShortcut, QTextOption
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog,
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDialog, QFileDialog,
     QFrame, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-    QAbstractItemView, QSplitter, QTabBar, QTableWidget, QTableWidgetItem, QTextBrowser, QTextEdit, QVBoxLayout, QWidget)
+    QAbstractItemView, QLineEdit, QPlainTextEdit, QSplitter, QTabBar, QTableWidget, QTableWidgetItem,
+    QTextBrowser, QTextEdit, QVBoxLayout, QWidget)
 
 from .models import MODELS_LIST, import_body_model, missing, ready
 from .paths import ROOT, PROJECTS, worker_command
@@ -54,6 +55,7 @@ from .theme import STYLE
 STAGES["mesh"] = "Prepare SMPL-X Mesh"
 STAGES['rig']='Prepare Bone Preview'
 STAGES['save_fbx']='Save FBX'
+STAGES['object_fbx']='Export Object FBX'
 STAGES['stream_reference']='Export Live Link Reference Rig'
 STAGES['copy_bvh']='Save BVH'
 STAGES['save_blend']='Save Blender Project'
@@ -358,6 +360,12 @@ class ModelsDialog(QDialog):
             note = QLabel('SAM 3.1 is optional. Run Setup_SAM31.cmd with RGB MoCap closed before using it.')
             note.setWordWrap(True)
             self.workflow_panel.addWidget(note)
+        if key == 'flowhmr':
+            note = QLabel('MoSE3 is optional for Track Object. Close RGB MoCap and run Setup_MoSE3.cmd '
+                          'to install the source for ExMR Python. Auto Download handles both model files. '
+                          'Review the CC BY-NC 4.0 weight terms before downloading.')
+            note.setWordWrap(True)
+            self.workflow_panel.addWidget(note)
 
     def usage_text(self, key):
         from .model_manager import workflow_name
@@ -475,13 +483,15 @@ class ModelsDialog(QDialog):
             return
         self.table.setRowCount(len(self.models))
         self.removable = set()
-        from .models import STAGE_REQUIREMENTS
+        from .models import STAGE_REQUIREMENTS, BY_KEY
         for i, model in enumerate(self.models):
             name = model.name + (" (Optional: HTD / 2D)" if self.tool.key == "gvhmr" and model.key == "pva" else "")
             if self.tool.key=='pear' and model.key in STAGE_REQUIREMENTS['pear_align']:name+=' (Optional: Camera Align)'
             if self.tool.key == "vidihand2" and model.key == "flow_vggt":
                 name += " (Automatic / Moving)"
             available = ready(model)
+            if model.key == 'mose3':
+                available = available and ready(BY_KEY['mose3_config'])
             files = self.inspect_model_files(model)
             if files and all(item is not None for item in files):
                 self.removable.add(model.key)
@@ -613,9 +623,10 @@ class ModelsDialog(QDialog):
 
     def pending_downloads(self):
         from .flow_hamer import MODEL_KEYS
+        from .models import MOSE3_KEYS
         if self.inventory_tab:
             return []
-        excluded = {'sam31_people', 'rife49'}
+        excluded = {'sam31_people', 'rife49', *MOSE3_KEYS}
         if self.tool.key == 'flowhmr' and not self.window.flow_hamer.isChecked():
             excluded.update(MODEL_KEYS)
         return [model for model in self.models if model.key not in excluded
@@ -671,7 +682,10 @@ from .prompthmr_ui import PromptHMRWorkspace
 from .pear_ui import PearWorkspace
 from .preview_export_ui import PreviewExportWorkspace
 
-class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXWorkspace,PromptHMRWorkspace,MammaWorkspace,CharacterWorkspace,ModelWorkspace,ProjectSaving,PeopleWorkspace,StreamWorkspace,FaceWorkspace,QMainWindow):
+from .object_tracking_ui import ObjectWorkspace
+
+
+class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXWorkspace,PromptHMRWorkspace,MammaWorkspace,CharacterWorkspace,ModelWorkspace,ProjectSaving,PeopleWorkspace,ObjectWorkspace,StreamWorkspace,FaceWorkspace,QMainWindow):
     max_bake_done = Signal()
 
     def __init__(self, video: Path | None = None):
@@ -693,6 +707,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
         self._workspace_video_reference=False
         self._workspace_camera=None
         self.init_people()
+        self.init_objects()
         self.active_result = "corrected_footmr_refined"
         self.info = None
         self.source_offset = 0.0
@@ -754,7 +769,11 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
                             ("Shift+Left", lambda: self.step_frames(-round(self.info['fps']) if self.info else -30)),
                             ("Shift+Right", lambda: self.step_frames(round(self.info['fps']) if self.info else 30)),
                             ("Home", lambda: self.step_frames(-self.slider.maximum())),
-                            ("End", lambda: self.step_frames(self.slider.maximum()))]:
+                            ("End", lambda: self.step_frames(self.slider.maximum())),
+                            ("[", lambda: self.trim_at_playhead('in')),
+                            ("]", lambda: self.trim_at_playhead('out')),
+                            ("Alt+[", lambda: self.trim_at_playhead('in', reset=True)),
+                            ("Alt+]", lambda: self.trim_at_playhead('out', reset=True))]:
             shortcut = QShortcut(QKeySequence(key), self)
             shortcut.activated.connect(action)
             self.shortcuts.append(shortcut)
@@ -798,6 +817,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
             return
         if hasattr(self,'character_loader'):self.sync_characters()
         self.update_people_readiness()
+        motion_fps = self.info['fps'] if self.project is not None and self.info else None
+        self.viewport_fps_label.setText(f"Motion {motion_fps:g} fps" if motion_fps else "")
+        self.viewport_fps_label.setVisible(bool(motion_fps))
         tool = MOTION_TOOLS[self.model_choice.currentData()]
         self.compute_mode.setEnabled(not self.busy)
         self.resource_safety.setEnabled(not self.busy)
@@ -855,12 +877,16 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
             (result_is_current(self.project, 'initial') if tool.key=='gemx' else
              (self.project/RESULTS[base_result(self.active_result)][0]).exists()))
         self.slider.trim_enabled = not self.busy and self.info is not None
-        self.slider.contact_edit_enabled=not self.busy and not self.contact_saving and self.motion_correction.isChecked() and self.slider.contacts_available
+        object_contacts=self.slider.object_contact_bounds is not None
+        self.slider.contact_edit_enabled=not self.busy and not self.contact_saving and (object_contacts or self.motion_correction.isChecked()) and self.slider.contacts_available
         self.slider.contact_track_enabled=(
             (self.foot_lock.isChecked(),)*2+(self.hand_lock.isChecked(),)*2+
             (self.body_contact.isChecked() and flat,)*len(self.slider.body_tracks))
         self.slider.update()
         self.reset_footlocks_button.setEnabled(self.slider.contact_edit_enabled)
+        self.reset_footlocks_button.setText('Reset Contacts' if object_contacts else 'Reset Locks')
+        self.reset_footlocks_button.setToolTip('Restore the automatic hand contacts for this object and person.' if object_contacts else
+                                           'Restore automatic contact timings for this person. Click Apply Correction to update the motion.')
         self.reset_trim_button.setEnabled(self.slider.trim_enabled)
         character=self.selected_character()
         motion_ready, motion_reason = self.motion_export_state()
@@ -1019,6 +1045,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
             for control,value in zip((self.htd_refine,self.footmr_refine,self.motion_correction,self.handflow_refine),values):
                 control.blockSignals(True);control.setChecked(value);control.blockSignals(False)
         self._selected_tool=tool.key;self._tool_refinement=choices
+        from .motion_fps import original_unavailable
+        if original_unavailable(tool.key,getattr(self,'_rife_source_fps',0)):
+            self.set_motion_fps('default')
         self.active_result=self.selected_result()
         if self.project is not None:
             state=json.loads((self.project/'project.json').read_text(encoding='utf-8'))
@@ -1032,7 +1061,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
             if self.model_pages.widget(index).property("motion_tool") == tool.key:
                 self.model_pages.setCurrentIndex(index)
                 break
-        self.model_pages.setVisible(tool.key not in ('gvhmr', 'gemx'))
+        self.model_pages.setVisible(tool.key != 'gvhmr')
         self.htd_refine.setVisible(bool(tool.refinement))
         self.refine_description.setVisible(bool(tool.refinement))
         self.footmr_refine.setVisible(tool.key == "gvhmr")
@@ -2301,6 +2330,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
             self._restore_arm_lengths_for=None
             self.restore_arm_lengths()
             self._rife_source_fps = 0
+            self.set_motion_fps('default')
             self.rife_interpolation.setChecked(False)
             self.setWindowTitle('RGB MoCap | Motion Workspace')
             self.restore_workflow_options({})
@@ -2358,15 +2388,20 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
     def choose_project(self):
         name, _ = QFileDialog.getOpenFileName(self, "Open Project", str(PROJECTS), "Project (project.json)")
         if name:
-            from .project_workspace import read, root_for
-            try:
-                project=Path(name).parent.resolve()
-                root=root_for(project)
-                if root is None:
-                    raise ValueError('This project uses the previous folder format. Open its video to create a new model-folder project.')
-                if self.load_project(project) and project!=root:
-                    self.restore_track_face(self.saved_track_face(read(root).get('view',{})))
-            except (OSError,ValueError,KeyError) as error:self.status.setText('Cannot open project: '+str(error))
+            self.open_project_file(name)
+
+    def open_project_file(self, name):
+        if self.busy:
+            return
+        from .project_workspace import read, root_for
+        try:
+            project=Path(name).parent.resolve()
+            root=root_for(project)
+            if root is None:
+                raise ValueError('This project uses the previous folder format. Open its video to create a new model-folder project.')
+            if self.load_project(project) and project!=root:
+                self.restore_track_face(self.saved_track_face(read(root).get('view',{})))
+        except (OSError,ValueError,KeyError) as error:self.status.setText('Cannot open project: '+str(error))
 
     @batch_readiness
     def load_project(self, project, *, keep_current_options=False):
@@ -2388,12 +2423,15 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
             return False
         manifest = json.loads((project / "project.json").read_text(encoding="utf-8"))
         self._rife_source_fps = float(manifest.get('source', {}).get('fps') or 0)
+        self.set_motion_fps(manifest.get('fps_mode', 'default'))
         self.rife_interpolation.setChecked(bool(manifest.get('interpolation')))
         if manifest.get('pipeline',{}).get('model')=='prompthmr':
             group=(project/manifest.get('people_root','.')).resolve()
             if (group/'prompthmr_pending.json').exists():
                 self.status.setText('PromptHMR publication is incomplete. Reconstruct again; previous projects were preserved.');return False
             self.restore_prompthmr_options(manifest.get('prompthmr_options',{}))
+        if manifest.get('pipeline',{}).get('model')=='gemx':
+            self.restore_gemx_options(manifest.get('gemx_options',{}))
         if manifest.get('pipeline',{}).get('model')=='mamma':
             group=(project/manifest.get('people_root','.')).resolve()
             if (group/'mamma_pending.json').exists():
@@ -2405,6 +2443,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
         if not keep_current_options and project != self.project:
             self.clear_first_person_calibration()
         self.project = project
+        from .motion_fps import ORIGINAL, saved_mode, saved_rate
+        self._original_rate = saved_rate(manifest) if saved_mode(manifest)==ORIGINAL else None
         camera_background = self.camera_tools.background_options() if keep_current_options else {}
         self.camera_tools.restore_background(camera_background)
         self.workspace_project_loaded(project,manifest)
@@ -2501,6 +2541,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
             self.restore_track_face(workspace.get('track_face',False))
         else:
             self.update_face_overlay()
+        if not self._workspace_loading:
+            from .recent_projects import record
+            record(self.workspace_root)
         return True
 
     def seek(self, index):
@@ -2519,9 +2562,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
 
     def processing_range(self):
         """Map preview-local trim edges to the unchanged original source."""
-        fps = self.info["fps"]
-        first = self.source_offset + self.slider.clip_in / fps
-        end = min(self.source_end, self.source_offset + self.slider.clip_out / fps)
+        from .video import frame_time
+        first = self.source_offset + frame_time(self.info, self.slider.clip_in)
+        end = min(self.source_end, self.source_offset + frame_time(self.info, self.slider.clip_out))
         return first, end
 
     def clip_changed(self, first, end):
@@ -2541,7 +2584,12 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
         # 3D and overlays advance only when the corresponding decoded image is ready.
         self.motion_view.index = index
         self.motion_view.scene_time=self.source_offset+index/(self.info['fps'] if self.info else 30)
-        self.motion_view.update()
+        if (self.timer.isActive() and self.info and self.project is not None
+                and getattr(self, '_original_rate', None) is not None):
+            self.motion_view.request_playback_update(self.info['fps'] * self.play_speed.currentData())
+        else:
+            self.motion_view.update()
+        self.publish_presented_stream_frame()
         self.publish_live_frame(index)
         if self.timer.isActive():
             now = time.perf_counter()
@@ -2550,7 +2598,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
                 self.presented_times.popleft()
             if len(self.presented_times) > 2 and now - self.presented_times[0] >= 0.5:
                 actual = (len(self.presented_times) - 1) / (now - self.presented_times[0])
-                self.fps_label.setText(f"Source {self.info['fps']:.2f} | Play {actual:.1f} fps")
+                self.fps_label.setText(f"Source {self.info['fps']:.2f} | Decoded {actual:.1f} fps")
 
     def live_pose(self, index):
         """Canonical 22-joint pose of what is on screen, in app world space."""
@@ -3470,6 +3518,17 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
         self.play_button.setToolTip(tooltip_text(label + " (Space)"))
         self.play_button.setAccessibleName(label)
 
+    def trim_at_playhead(self, edge, *, reset=False):
+        focus = QApplication.focusWidget()
+        if (not self.info or not self.slider.trim_enabled
+                or isinstance(focus, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox))):
+            return
+        self.stop_playback()
+        frame = self.slider.value()
+        if reset:
+            frame = self.slider.minimum() if edge == 'in' else self.slider.maximum()
+        self.slider.set_trim_edge(edge, frame)
+
     def step_frames(self, amount):
         if self._pear_active and self.pear_using_webcams():return
         self.stop_playback()
@@ -3630,8 +3689,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
         interpolation = self.selected_interpolation()
         if not discovery and self.people_state is not None:
             manifest = json.loads((self.people_root / 'project.json').read_bytes())
-            if manifest.get('interpolation', '') != interpolation:
-                self.status.setText('Video interpolation changed. Run Find person again, then reconstruct the selected people.')
+            if (manifest.get('interpolation', '') != interpolation
+                    or manifest.get('fps_mode', 'default') != self.motion_fps.currentData()):
+                self.status.setText('Video timing changed. Run Find person again, then reconstruct the selected people.')
                 return
             if self.input_person_jobs(stages, result):
                 return
@@ -3657,7 +3717,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
         correction = self.selected_correction_options() if result and result.startswith('corrected_') else None
         jobs = video_jobs(self.video_path, first, end, self.model_choice.currentData(), stages,
                           result=result, correction=correction, workspace=workspace,
-                          interpolation=interpolation, people_options=people_options)
+                          interpolation=interpolation, people_options=people_options,
+                          fps_mode=self.motion_fps.currentData())
         if self.people_root is None and 'correct' in stages and RECONSTRUCTION_STAGES & set(stages):
             self._single_result_kind = result or self.active_result
             self._ground_after_single_batch = True
@@ -3736,6 +3797,8 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
                                    'mode':self.correction_mode.currentData(),'foot_lock':self.foot_lock.isChecked(),'hand_lock':self.hand_lock.isChecked(),'body_contact':self.body_contact.isChecked(),
                                    'occlusion_fill':self.occlusion_fill.isChecked(),
                                    'floor_board':self.floor_board.isChecked(),
+                                   'hand_floor_guard':self.hand_floor_guard.isChecked(),'knee_pin':self.knee_pin.isChecked(),
+                                   'stay_in_place':self.stay_in_place.isChecked(),
                                    'preset':self.correction_preset.currentData(),'pelvis_offset':self.pelvis_offset.value()})
 
     def update_correction_description(self):
@@ -3753,7 +3816,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
     def restore_correction_options(self, options):
         from .correction_settings import correction_options
         options=correction_options(options)
-        controls=(self.correction_mode,self.correction_preset,self.auto_floor,self.floor_height,self.pelvis_offset,self.foot_lock,self.hand_lock,self.occlusion_fill,self.floor_board,self.body_contact)
+        controls=(self.correction_mode,self.correction_preset,self.auto_floor,self.floor_height,self.pelvis_offset,self.foot_lock,self.hand_lock,self.occlusion_fill,self.floor_board,self.body_contact,self.hand_floor_guard,self.knee_pin,self.stay_in_place)
         for control in controls:control.blockSignals(True)
         try:
             # An empty options dict (a fresh load) keeps the current state:
@@ -3768,6 +3831,9 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
             self.floor_board.setChecked(bool(options.get('floor_board')))
             self.auto_floor.setChecked(_opt('auto_floor', self.auto_floor));self.floor_height.setValue(_opt('floor', self.floor_height))
             self.pelvis_offset.setValue(_opt('pelvis_offset', self.pelvis_offset))
+            self.hand_floor_guard.setChecked(_opt('hand_floor_guard', self.hand_floor_guard));self.knee_pin.setChecked(_opt('knee_pin', self.knee_pin))
+            for control in (self.hand_floor_guard,self.knee_pin):control.setEnabled(self.body_contact.isChecked())
+            self.stay_in_place.setChecked(_opt('stay_in_place', self.stay_in_place));self.stay_in_place.setEnabled(self.foot_lock.isChecked())
         finally:
             for control in controls:control.blockSignals(False)
         self.update_correction_description()
@@ -3809,17 +3875,24 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
         base=base_result(self.active_result)
         info=self.contact_tracks.get(base)
         if info and self.info and (info['context']['frames']!=self.info['frames'] or info['context']['fps']!=self.info['fps']):info=None
-        self.slider.set_contacts(info['ranges'] if info else None,info['automatic'] if info else None,
-            editable=not self.busy and not self.contact_saving and self.motion_correction.isChecked(),
-            identity=(str(self.project),base),token=id(info),overrides=info['overrides'] if info else None)
+        if not self.sync_object_timeline():
+            self.slider.set_contacts(info['ranges'] if info else None,info['automatic'] if info else None,
+                editable=not self.busy and not self.contact_saving and self.motion_correction.isChecked(),
+                identity=(str(self.project),base),token=id(info),overrides=info['overrides'] if info else None)
         from .foot_contacts import contact_levels
         self.motion_view.foot_lock_levels=lambda frame:contact_levels(info,frame)
 
     def foot_contacts_changed(self,overrides,ranges):
-        self.save_foot_contacts(overrides,ranges)
+        if self.slider.object_contact_bounds is not None:
+            self.save_object_contacts(ranges)
+        else:
+            self.save_foot_contacts(overrides,ranges)
 
     def reset_foot_contacts(self):
-        self.save_foot_contacts(None)
+        if self.slider.object_contact_bounds is not None:
+            for hand in (2,3):self.slider.reset_contact_foot(hand)
+        else:
+            self.save_foot_contacts(None)
 
     def save_foot_contacts(self,overrides,ranges=None):
         if self.project is None or self.busy or self.contact_saving:return
@@ -4005,12 +4078,13 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
                                    (f' · Elapsed {duration(elapsed)}' if elapsed is not None else ''))
             self.progress.setRange(0, 100)
             self.progress.setValue(0 if self.failed or self.cancelled else 100)
-            if self.current_stage in ('save_fbx','copy_bvh','save_blend','save_blend_scene','stream_reference'):
+            if self.current_stage in ('save_fbx','copy_bvh','save_blend','save_blend_scene','stream_reference','object_fbx'):
                 # Saving a derived file does not replace scene/preview data.
                 # Reloading the people scene here moves a following camera.
                 if not self.failed and not self.cancelled:
                     paths=getattr(self,'_motion_export_targets',[])
-                    message = 'Reference rig export complete.' if self.current_stage == 'stream_reference' else 'Motion export complete.'
+                    message = {'stream_reference': 'Reference rig export complete.',
+                               'object_fbx': 'Object FBX export complete.'}.get(self.current_stage, 'Motion export complete.')
                     self.status.setText(message+(' '+paths[0] if len(paths)==1 else f' {len(paths)} files.' if paths else ''))
                     for path in paths:self.log.append('Exported: '+path)
                 self.update_readiness()
@@ -4423,6 +4497,7 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
                 self.apply_preview()
 
     def clear_preview(self):
+        self.end_object_edit(False)
         if self.motion_view.first_person_camera_edit is not None:
             self.cancel_first_person_camera_edit()
         if hasattr(self,'camera_tools') and self.camera_tools.edit_project is not None:

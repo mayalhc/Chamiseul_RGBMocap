@@ -12,6 +12,8 @@ def correction_arguments(options, *, floor_last=False):
     locks = ['--correction-preset', options['preset'], '--correction-mode', options['mode'],
              '--foot-lock', str(int(options['foot_lock'])), '--hand-lock', str(int(options['hand_lock'])),
              '--body-contact', str(int(options['body_contact'])),
+             '--hand-floor-guard', str(int(options['hand_floor_guard'])), '--knee-pin', str(int(options['knee_pin'])),
+             '--stay-in-place', str(int(options['stay_in_place'])),
              '--pelvis-offset', str(options['pelvis_offset'])]
     if not options.get('occlusion_fill'):
         locks += ['--occlusion-fill', '0']
@@ -21,10 +23,12 @@ def correction_arguments(options, *, floor_last=False):
 
 
 def video_jobs(video, start, end, model, stages, *, result=None, correction=None,
-               workspace=None, interpolation=False, people_options=None):
+               workspace=None, interpolation=False, people_options=None, fps_mode='default'):
     args = ['--video', str(video), '--start', str(start), '--end', str(end)]
     if interpolation:
         args.append('--rife-interpolation')
+    if fps_mode=='original':
+        args += ['--fps-mode', fps_mode]
     if workspace is not None:
         args += ['--project', str(workspace)]
     if result or model != 'gvhmr':
