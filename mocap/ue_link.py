@@ -223,6 +223,25 @@ class UnrealLink:
         """`matrices` are the take's 52 world matrices (rest^-1 @ pose gives the delta)."""
         if not self.active:
             return 0
+        line = self.frame_line(names, rest, parents, matrices, frame, fps, rest_rotations,
+                               display_frames, stand_y, contacts)
+        self.frames += 1
+        with self._lock:
+            clients = list(self._clients)
+        dead = [client for client in clients if not self._send(client, line)]
+        if dead:
+            with self._lock:
+                self._clients = [client for client in self._clients if client not in dead]
+            for client in dead:
+                try:
+                    client.close()
+                except OSError:
+                    pass
+        return len(clients) - len(dead)
+
+    def frame_line(self, names, rest, parents, matrices, frame=0, fps=30.0,
+                   rest_rotations=None, display_frames=None, stand_y=None, contacts=None):
+        """One frame as the JSON line the receiver reads."""
         self.describe(names, rest, parents)
         mapped, _rest_positions = self._rest
         frames = np.asarray(matrices, dtype=np.float64)
@@ -298,19 +317,40 @@ class UnrealLink:
                            'time': round(time.monotonic() - self._started, 4),
                            'translation': translation, 'ground': ground, 'contacts': planted,
                            'pose': [[round(v, 6) for v in row] for row in pose]}) + '\n'
-        self.frames += 1
+        return line
+
+    def bake(self, rows, fps, chunk=60):
+        """Send a whole take for the receiver to key at once.
+
+        `rows` is a list of (names, rest, parents, matrices, frame, rest_rotations,
+        display_frames, stand_y, contacts), one per timeline frame. The receiver
+        gets `bake_begin`, `bake_frames` batches of ordinary frame objects, then
+        `bake_end`, so it can write one animation instead of recording live.
+        """
+        if not self.active or not rows:
+            return 0
+        saved, self._origin = getattr(self, '_origin', None), None
+        try:
+            frames = []
+            for names, rest, parents, matrices, frame, rotations, display, stand, contacts in rows:
+                frames.append(json.loads(self.frame_line(
+                    names, rest, parents, matrices, frame, fps, rotations, display, stand,
+                    contacts)))
+        finally:
+            self._origin = saved
         with self._lock:
             clients = list(self._clients)
-        dead = [client for client in clients if not self._send(client, line)]
-        if dead:
-            with self._lock:
-                self._clients = [client for client in self._clients if client not in dead]
-            for client in dead:
-                try:
-                    client.close()
-                except OSError:
-                    pass
-        return len(clients) - len(dead)
+        sent = 0
+        for client in clients:
+            ok = self._send(client, json.dumps({'type': 'bake_begin', 'protocol': PROTOCOL,
+                                                'skeleton': self.subject, 'fps': float(fps),
+                                                'count': len(frames)}) + '\n')
+            for first in range(0, len(frames), chunk):
+                ok = ok and self._send(client, json.dumps(
+                    {'type': 'bake_frames', 'frames': frames[first:first + chunk]}) + '\n')
+            ok = ok and self._send(client, json.dumps({'type': 'bake_end', 'count': len(frames)}) + '\n')
+            sent += bool(ok)
+        return sent
 
     def _local_rest(self, index, parent):
         frames = self._rest_frames
@@ -442,6 +482,10 @@ class MultiLink:
         return link.publish(names, rest, parents, matrices, frame=frame, fps=fps,
                             rest_rotations=rest_rotations, display_frames=display_frames,
                             stand_y=stand_y, contacts=contacts)
+
+    def bake(self, subject, rows, fps):
+        link = self.links.get(subject)
+        return link.bake(rows, fps) if link is not None else 0
 
     def clients(self):
         return sum(link.clients() for link in self.links.values())

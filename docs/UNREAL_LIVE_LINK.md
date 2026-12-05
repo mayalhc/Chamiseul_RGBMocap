@@ -117,6 +117,10 @@ With Face off or on Manny/Quinn, the bake writes the body asset. If Face is
 enabled but its mesh, mapping or saved samples are unavailable, the body
 still saves and the connection panel reports why the face was skipped.
 
+### Bake Take to Unreal (MotionForge Live Link)
+
+With **File > Live Link to Unreal (UE5)** on, **File > Bake Take to Unreal (keys)** sends the whole clip over the same connection, one person per subject. The receiver gets `bake_begin` (fps, count), `bake_frames` batches of the same frame objects the live stream uses (index = timeline frame from the clip start, root travel measured from the clip's first frame), then `bake_end`, so it can key one Animation Sequence instead of recording live. A receiver that ignores these messages does nothing.
+
 ## Prepare once
 
 ### Install a prebuilt sender

@@ -2813,6 +2813,76 @@ class MainWindow(FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXW
         except Exception as error:          # noqa: BLE001 - reported, not raised
             self.log.append('Unreal live: ' + str(error))
 
+    def bake_take_to_unreal(self):
+        """Hand the whole clip to Unreal in one go, for the receiver to key."""
+        link = getattr(self, 'ue_link', None)
+        if link is None or not link.active:
+            self.status.setText('Unreal: turn on File > Live Link to Unreal first.')
+            return
+        if not self.info:
+            self.status.setText('Unreal: open a reconstructed take first.')
+            return
+        if getattr(self, 'ue_bake_running', False):
+            return
+        fps = float(self.info['fps'])
+        first, last = int(self.slider.clip_in), int(self.slider.clip_out)
+        if last <= first:
+            self.status.setText('Unreal: the clip is empty.')
+            return
+        view = self.motion_view
+        people = bool(getattr(view, 'people_mode', False) and view.people_scene is not None)
+        names = getattr(view, 'scene_names', {}) or {}
+        visible = sorted(view.scene_visible) if people else []
+        batches = {}
+        try:
+            for index in range(first, last):
+                if people:
+                    from .live_body import for_project
+                    seconds = self.source_offset + index / fps
+                    base = view.path.parent if view.path else None
+                    for take, frame in view.people_scene.actors_at(seconds, view.scene_visible, base):
+                        body = for_project(take.project)
+                        if body is None:
+                            continue
+                        number = visible.index(take.ident) + 1 if take.ident in visible else len(batches) + 1
+                        subject = str(names.get(take.ident) or 'Person %d' % number)
+                        batches.setdefault(subject, []).append(self._ue_bake_row(body, int(frame), index - first))
+                else:
+                    found = self.live_body_frame(index)
+                    if found is None:
+                        continue
+                    body, body_index, _transform = found
+                    subject = getattr(self, 'ue_subject_name', None) or 'RGBMoCap'
+                    batches.setdefault(subject, []).append(self._ue_bake_row(body, int(body_index), index - first))
+        except Exception as error:              # noqa: BLE001 - shown, not raised
+            self.status.setText('Unreal: could not prepare the take (%s)' % error)
+            return
+        if not batches:
+            self.status.setText('Unreal: nothing to bake in this clip.')
+            return
+        self.ue_bake_running = True
+
+        def work():
+            try:
+                sent = sum(link.bake(subject, rows, fps) for subject, rows in batches.items())
+                count = sum(len(rows) for rows in batches.values())
+                message = ('sent %d pose(s) for %d person(s) to %d receiver(s). The MotionForge plugin '
+                           'keys them into an Animation Sequence.' % (count, len(batches), sent)
+                           if sent else 'no Unreal receiver is connected.')
+            except Exception as error:          # noqa: BLE001 - shown, not raised
+                message = 'bake failed: %s' % error
+            self.log.append('Unreal: ' + message)
+            self.status.setText('Unreal: ' + message)
+            self.ue_bake_running = False
+
+        threading.Thread(target=work, name='rgbmocap-unreal-bake', daemon=True).start()
+
+    @staticmethod
+    def _ue_bake_row(body, frame, number):
+        return (body.names, body.rest, body.parents, body.frames[frame], number,
+                getattr(body, 'rest_frames', None), getattr(body, 'display', None),
+                body.standing_height(), body.contacts(frame))
+
     def send_base_character_to_unreal(self):
         """File > Send Base Character to Unreal: import the T-pose body there."""
         from .ue_link import import_base_character
