@@ -120,6 +120,8 @@ class PeopleList(QListWidget):
 
 
 class MovieFooter(QWidget):
+    minimum_width_changed = Signal(int)
+
     def __init__(self, controls):
         super().__init__()
         self.setObjectName('editorHeader')
@@ -144,12 +146,21 @@ class MovieFooter(QWidget):
         super().resizeEvent(event)
         self.fit()
 
+    def event(self, event):
+        handled = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest:
+            self.fit()
+        return handled
+
     def fit(self):
         controls = [control for control in self.controls if not control.isHidden()]
         widths = [max(control.sizeHint().width(), control.minimumWidth()) for control in controls]
         margins = self.column.contentsMargins()
         padding = margins.left() + margins.right()
-        self.setMinimumWidth(max(widths, default=0) + padding)
+        minimum_width = max(widths, default=0) + padding
+        if minimum_width != self.minimumWidth():
+            self.setMinimumWidth(minimum_width)
+            self.minimum_width_changed.emit(minimum_width)
         available = self.width() - padding
         spacing = self.column.spacing()
         groups = []
@@ -168,7 +179,9 @@ class MovieFooter(QWidget):
             for row, group in zip(self.rows, groups):
                 for control in group:
                     row.insertWidget(row.count() - 1, control)
-        self.setFixedHeight(self.column.sizeHint().height())
+        height = self.column.sizeHint().height()
+        if height != self.minimumHeight() or height != self.maximumHeight():
+            self.setFixedHeight(height)
 
 
 class PeopleWorkspace:
@@ -365,7 +378,8 @@ class PeopleWorkspace:
         movie = QWidget()
         movie_layout = QVBoxLayout(movie)
         movie_layout.setContentsMargins(0,0,0,0);movie_layout.setSpacing(0)
-        video.setMinimumWidth(260)
+        video.setMinimumWidth(200)
+        video.setMinimumHeight(64)
         movie_layout.addWidget(video,1)
         self.build_mamma_thumbnails(movie_layout)
         self.build_pear_thumbnails(movie_layout)
