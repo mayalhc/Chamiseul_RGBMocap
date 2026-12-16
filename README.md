@@ -22,7 +22,7 @@
 A native Windows app that turns video into editable human animation. Review and
 export motion with AI processing running locally.
 
-[User Guide](docs/USER_GUIDE.md) · [Model Guides](docs/models/README.md) · [CLI Guide](docs/CLI.md)
+[User Guide](docs/USER_GUIDE.md) · [Model Guides](docs/models/README.md) · [CLI Guide](docs/CLI.md) · [FlowHMR commercial motion settings](#flowhmr-motion-for-commercial-projects)
 
 > **Fork notice.** This is a community fork of
 > [creatorchamiseul/toyxyz_RGBMocap](https://github.com/creatorchamiseul/toyxyz_RGBMocap)
@@ -296,7 +296,7 @@ For scripted reconstruction, export and streaming, see the [command-line guide](
 - Capture hands and camera-driven head motion from first-person video with ViDiHand2. Preview MANO hands, optionally fit arms with IK, and export the first-person skeleton as FBX. [ViDiHand2 guide](docs/FIRST_PERSON_ARMS.md)
 - Save projects with separate results for each AI model.
 - Reduce FlowHMR memory use with query-batched attention and optional sparse hand sampling; optional HaMeR refines fingers. See [controls and trade-offs](docs/models/FLOWHMR.md#controls) and [measured time/memory comparisons](docs/PERFORMANCE.md#flowhmr-query-batches-and-four-frame-hands-2026-11-03).
-- Reduce camera-estimation VRAM with default-on **VGGT-Ω OPT** in FlowHMR and automatic MAMMA calibration. It also works in Low Memory mode. [Measured camera VRAM](docs/PERFORMANCE.md#vggt-camera-memory-with-opt)
+- Reduce camera-estimation VRAM with default-on **VGGT-Ω OPT** in FlowHMR with VGGT-Omega and in automatic MAMMA calibration. It also works in Low Memory mode. [Measured camera VRAM](docs/PERFORMANCE.md#vggt-camera-memory-with-opt)
 - Track webcam or video input in real time with PEAR's experimental body/finger bone preview; tracking and poses may be unstable.
 
 ## How it works
@@ -330,6 +330,35 @@ the selected camera with a warning; camera fusion and aligned foot lock are unav
 Recording, offline correction and export are unavailable in this live mode.
 See the [PEAR guide](docs/models/PEAR.md) for its controls.
 
+## FlowHMR motion for commercial projects
+
+The [FlowHMR model card](https://huggingface.co/fafsaf1/flowhmr-0.46B#license)
+allows commercial use of generated motion, including in games and animation.
+It limits use of the pretrained weights to non-commercial educational, research
+and nonprofit purposes. Check that your intended use of the weights is permitted
+before running inference for paid production or a service.
+
+For motion you plan to use commercially, select **FlowHMR** under **AI Motion Model**
+and check **FlowHMR Settings** on the right before reconstruction.
+
+| Setting | Moving camera or unsure | Fixed camera without zoom |
+| --- | --- | --- |
+| **Body Model** | **SOMA-X (Experimental)** | **SOMA-X (Experimental)** |
+| **Camera / Sampling** | **Moving / Unknown - Auto** | **Static Camera** |
+| **Camera Model** | **VGGT-1B-Commercial** | Disabled. Static skips VGGT. |
+| **HaMeR Finger Refinement** | **Off** | **Off** |
+
+These choices avoid the default SMPL-H body and VGGT-Omega camera models.
+FlowHMR still produces finger motion with HaMeR off. Open **Model Manager** to
+download **SOMA-X Neutral Shape** and **SOMA-X Template Rig**. For moving footage,
+[request access from Meta](https://huggingface.co/facebook/VGGT-1B-Commercial),
+then download and import `model.safetensors` on the VGGT-1B-Commercial row.
+
+Click **Reconstruct 3D**, review the new result and use **File > Export...**.
+Changing a selector or exporting an old take leaves its original dependencies
+unchanged. Check the rights to your footage, characters and third-party assets.
+See [FlowHMR setup and license scope](docs/models/FLOWHMR.md#commercial-motion-outputs).
+
 ## Supported AI models
 
 In our subjective tests, **PromptHMR** could improve relative placement and
@@ -340,7 +369,7 @@ motion quality was lower than **ExMR**. It does not support finger tracking.
 | --- | --- | --- | --- |
 | [PEAR](https://github.com/Pixel-Talk/PEAR) · experimental live preview; may be unstable | SMPL-X / FLAME | Included | [PEAR guide](docs/models/PEAR.md) |
 | [ExMR](https://github.com/twehrbein/ExMR) | SMPL-X | Included | [ExMR guide](docs/models/EXMR.md) |
-| [FlowHMR](https://github.com/flowhmr/flowhmr) | SMPL-H | Included | [FlowHMR guide](docs/models/FLOWHMR.md) |
+| [FlowHMR](https://github.com/flowhmr/flowhmr) | SMPL-H (default) or SOMA-X (experimental) | Included | [FlowHMR guide](docs/models/FLOWHMR.md) |
 | [GVHMR](https://github.com/zju3dv/GVHMR) | SMPL-X | Optional HandFlow add-on | [GVHMR guide](docs/models/GVHMR.md) |
 | [MAMMA](https://mamma.is.tue.mpg.de/) · multi-view motion capture | SMPL-X | Included | [MAMMA guide](docs/MAMMA.md) |
 | [PromptHMR](https://github.com/yufu-wang/PromptHMR) | SMPL-X | Not generated | [PromptHMR guide](docs/models/PROMPTHMR.md) |

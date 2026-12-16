@@ -119,7 +119,7 @@ class CharacterWorkspace:
             self.status.setText('Character motion is out of date. Apply Correction or retarget it again.');return
         from .person_names import export_stem
         from .character_export_dialog import CharacterExportDialog
-        dialog=CharacterExportDialog(c['kind'],self,default_format)
+        dialog=CharacterExportDialog(c['kind'],self,default_format,flow_soma=any('flow_soma' in t for t in c['takes']))
         accepted=dialog.exec();options=dialog.options();dialog.deleteLater()
         if not accepted:return
         extension=options['format'];label=extension.upper()
@@ -175,6 +175,34 @@ class CharacterWorkspace:
         self.start_character_job(dict(mode='import',file=name,output=str(self.character_path(ident+'/asset')),id=ident))
 
     def character_sources(self):
+        if self.soma_active():
+            from .flow_soma.character import reference
+            result = 'corrected_initial' if self.motion_correction.isChecked() else 'initial'
+            if self.people_state is not None:
+                if self.scene_data is None or self.soma_pending():
+                    return []
+                sources = []
+                for person in self.people_state['people']:
+                    takes = []
+                    for scene_take in self.scene_data.takes.get(person['id'], []):
+                        ref = getattr(scene_take, 'flow_soma', None)
+                        if not ref or ref['variant'] != ('initial' if result == 'initial' else 'corrected'):
+                            continue
+                        if result != 'initial' and scene_take.contact_revision != scene_take.contact_track['applied_revision']:
+                            continue
+                        takes.append(dict(project=str(scene_take.project), start=scene_take.start,
+                                          transform=None, flow_soma=ref))
+                    if takes:
+                        sources.append(dict(name=person['name'] + ' · SOMA-X', result=result,
+                                            takes=sorted(takes, key=lambda t: t['start'])))
+                return sources
+            item = self._soma
+            if not item or self.project != item['project'] or self.soma_pending():
+                return []
+            ref = reference(item['info'], item['pair'], result)
+            name = (self._single_actor or {}).get('name', 'Person 1')
+            take = dict(project=str(self.project), start=self.source_offset, transform=None, flow_soma=ref)
+            return [dict(name=f"{name} · SOMA-X · {ref['variant']}", takes=[take], result=result)]
         from .motion_tools import result_is_current
         from .gemx_result import RECEIPT, is_project
         from .people_store import safe_child
@@ -255,8 +283,11 @@ class CharacterWorkspace:
         if self.busy or self.contact_saving:return
         takes=source.get('takes') or []
         if not takes:return
-        kind=source.get('kind') or self.displayable_result()
-        if kind.startswith('corrected_') and self.current_export(kind,Path(takes[0]['project'])) is None:
+        kind=source.get('result') or source.get('kind') or self.displayable_result()
+        if self.soma_active() or 'flow_soma' in takes[0]:
+            if source not in self.character_sources():
+                self.status.setText('Select the current SOMA-X result after applying changes.');return
+        elif kind.startswith('corrected_') and self.current_export(kind,Path(takes[0]['project'])) is None:
             self.status.setText('Apply contact changes before retargeting.');return
         folder=c['id']+'/animation-'+uuid.uuid4().hex
         job=dict(mode='retarget',output=str(self.character_path(folder)),asset=str(self.character_path(c['asset'])),id=c['id'],
@@ -265,9 +296,12 @@ class CharacterWorkspace:
 
     def prepare_character_refresh(self,jobs, camera_changed=False):
         from .retarget.refresh import correction_refreshes
-        self.character_refresh_queue=correction_refreshes(self.characters,jobs,self.project,camera_changed=camera_changed)
+        self.queue_character_refresh(correction_refreshes(self.characters,jobs,self.project,camera_changed=camera_changed))
+
+    def queue_character_refresh(self, plans, stale=()):
+        self.character_refresh_queue=plans
         self.character_refresh_total=len(self.character_refresh_queue)
-        ids={p['id'] for p in self.character_refresh_queue}
+        ids={p['id'] for p in self.character_refresh_queue}.union(stale)
         if ids:
             characters=[dict(c,needs_retarget=True) if c['id'] in ids else c for c in self.characters]
             if not self.save_characters(characters):raise OSError(self.status.text())
@@ -295,7 +329,7 @@ class CharacterWorkspace:
             if job['mode']=='solve':args+=['--project',job['takes'][0]['project']]
             elif job['mode']=='retarget':
                 from .gemx_result import is_project
-                if not is_project(job['takes'][0]['project']):
+                if 'flow_soma' not in job['takes'][0] and not is_project(job['takes'][0]['project']):
                     args+=['--project',job['takes'][0]['project']]
             cmd=command(ROOT,'character',args,frozen=getattr(sys,'frozen',False))
         except Exception as exc:
