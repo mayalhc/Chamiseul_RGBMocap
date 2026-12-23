@@ -111,10 +111,10 @@ def export_project(project: Path, result="auto"):
     target_record=json.loads((project/f'{result}_mixamo.json').read_text(encoding='utf-8'))
     shutil.copy2(project / target_record['bvh_file'], target)
     selected = dict(motions)[result]
-    label={"initial":"GVHMR original", "refined":"GVHMR + HTD-Refine",
+    label={"fusion_initial":"Fusion", "initial":"GVHMR original", "refined":"GVHMR + HTD-Refine",
         "footmr_initial":"GVHMR + FootMR", "footmr_refined":"GVHMR + HTD-Refine + FootMR"}[body_result(result)]
     exmr=state.get('pipeline',{}).get('model')=='exmr'
-    if exmr:label='ExMR original'
+    if exmr and body_result(result)!='fusion_initial':label='ExMR original'
     if mamma:label='MAMMA original'
     if state.get('pipeline',{}).get('model')=='prompthmr':label='PromptHMR original'
     from .motion_tools import has_handflow

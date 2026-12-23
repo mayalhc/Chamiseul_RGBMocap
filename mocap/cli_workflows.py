@@ -446,7 +446,8 @@ def select_takes(args):
 def selected_kind(path, override):
     pipeline = manifest(path).get('pipeline', {})
     kind = override or pipeline.get('result', 'initial')
-    if kind not in RESULTS or (pipeline.get('model') != 'gvhmr' and base_result(kind) != 'initial'):
+    if kind not in RESULTS or (pipeline.get('model') != 'gvhmr' and base_result(kind) != 'initial'
+                               and not (pipeline.get('model') == 'exmr' and base_result(kind) == 'fusion_initial')):
         raise ValueError(f'Unsupported motion result {kind} in {path}.')
     return kind
 
@@ -732,4 +733,7 @@ def execute(args, report):
                 'preview': preview, 'reference-fbx': reference}[args.command](args, report)
     if args.command == 'project':
         return inspect(args)
+    if args.command == 'fusion':
+        from .fusion_cli import run
+        return run(args, report)
     return {'reconstruct': reconstruct, 'correct': correct, 'export': export}[args.command](args, report)

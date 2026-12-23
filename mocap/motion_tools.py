@@ -67,6 +67,8 @@ RESULTS = {
 }
 BODY_RESULTS = dict(RESULTS)
 RESULTS.update({'handflow_'+name: ('handflow_'+name+'.pt', 'smpl_params_global') for name in BODY_RESULTS})
+# One motion built from the ExMR, FlowHMR and GVHMR takes of the same clip.
+RESULTS['fusion_initial'] = ('fusion_initial.pt', 'smpl_params_global')
 BASE_RESULTS = dict(RESULTS)
 RESULTS.update({"corrected_"+name: ("corrected_"+name+".pt", "smpl_params_global") for name in BASE_RESULTS})
 
@@ -96,6 +98,9 @@ def result_options(kind):
 def result_sources(kind):
     """Preview variants produced by this run, including each enabled base."""
     htd, foot = result_options(kind)
+    if base_result(kind) == 'fusion_initial':
+        bases = ['initial', 'fusion_initial']
+        return bases + (['corrected_'+name for name in bases] if kind.startswith('corrected_') else [])
     bases=["initial", *(["refined"] if htd else []),
             *(["footmr_initial"] if foot else []), *(["footmr_refined"] if htd and foot else [])]
     if has_handflow(kind):bases += ['handflow_'+name for name in bases.copy()]
@@ -133,6 +138,9 @@ def result_is_current(project, kind, ignore_contacts=False):
         from .flow_placement import current as placement_current
         if not placement_current(project):return False
     metadata = project / f"{kind}_sources.json"
+    if kind == 'fusion_initial':
+        from .fusion_take import current as fusion_current
+        if not fusion_current(project):return False
     if has_handflow(kind) and not kind.startswith('corrected_'):
         from .handflow import result_current
         if not result_current(project,kind):return False

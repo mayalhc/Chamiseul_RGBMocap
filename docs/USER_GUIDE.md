@@ -2000,3 +2000,24 @@ If a text-encoding error occurs, record the complete error and the operation
 that triggered it. Updating code is preferable to renaming all files or changing
 the Windows system language. VMD retains its format-defined CP932 name fields;
 this restriction is separate from the filename used to save it.
+
+## Fusion Capture (통합 모션캡처)
+
+For footage where the performer moves a lot. Choose **ExMR**, check **Fusion Capture** and click
+**Reconstruct 3D**. The app reconstructs the trimmed range with ExMR, FlowHMR and GVHMR (with
+HandFlow and FootMR), then merges them into one take:
+
+| Part | How it is combined |
+| --- | --- |
+| Body | Rotation average of the three models; a model that disagrees at a frame fades out |
+| Fingers | The same average over the models that solved hands |
+| Ankles and toes | Mostly FootMR, then foot lock with sole roll and body contact |
+| Travel | Median of the models' frame-to-frame velocities, after turning them into ExMR's world |
+| Face | MediaPipe face capture, when **Track Face** is checked |
+
+A model that is not installed or fails is left out; at least one besides ExMR is needed. One person
+and 30 fps only. It takes about as long as the three reconstructions together and needs the same
+memory as the largest one. The ExMR result is kept: uncheck **Fusion Capture** to see it. A better
+result than a single model is not guaranteed, so compare both on your footage.
+
+Command line: `RGBMoCapCLI.cmd fusion VIDEO [--project FOLDER] [--start S] [--end S] [--no-face]`

@@ -33,6 +33,7 @@ from .playback import playback_frame, PlaybackTimerResolution
 from .source_audio import SourceAudio
 from .timeline import TimelineSlider
 from .preview_data import PreviewDataLoader, project_signature
+from .fusion_ui import FusionWorkspace
 from .motion_tools import MOTION_TOOLS, RECONSTRUCTION_STAGES, selected_export, RESULTS, result_kind, result_options, result_is_current, base_result, body_result, has_handflow
 
 def live_marker(root):
@@ -720,7 +721,7 @@ from .preview_export_ui import PreviewExportWorkspace
 from .object_tracking_ui import ObjectWorkspace
 
 
-class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXWorkspace,PromptHMRWorkspace,MammaWorkspace,CharacterWorkspace,ModelWorkspace,ProjectSaving,PeopleWorkspace,ObjectWorkspace,StreamWorkspace,FaceWorkspace,QMainWindow):
+class MainWindow(FusionWorkspace,FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,PearWorkspace,GemXWorkspace,PromptHMRWorkspace,MammaWorkspace,CharacterWorkspace,ModelWorkspace,ProjectSaving,PeopleWorkspace,ObjectWorkspace,StreamWorkspace,FaceWorkspace,QMainWindow):
     max_bake_done = Signal()
 
     def __init__(self, video: Path | None = None):
@@ -911,6 +912,7 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,P
         self.htd_refine.setEnabled(not self.busy)
         self.footmr_refine.setEnabled(not self.busy)
         self.handflow_refine.setEnabled(not self.busy)
+        self.fusion_capture.setEnabled(not self.busy)
         self.motion_correction.setEnabled(not self.busy)
         self.correction_controls.setEnabled(not self.busy and self.motion_correction.isChecked())
         flat=self.correction_mode.currentData()=='flat'
@@ -1119,6 +1121,7 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,P
         self.footmr_refine.setVisible(tool.key == "gvhmr")
         self.handflow_refine.setVisible(tool.key == "gvhmr")
         self.footmr_description.setVisible(tool.key == "gvhmr")
+        self.fusion_capture.setVisible(tool.key == 'exmr')
         if not tool.refinement:
             self.refine_preview_note.hide()
         self.models_group.setTitle(tool.label+' Models')
@@ -1134,6 +1137,9 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,P
     def selected_result(self, correction=None, *, model=None):
         model = model or self.model_choice.currentData()
         if model=="vidihand2":return "initial"
+        if model=='exmr' and self.fusion_capture.isChecked():
+            on=self.motion_correction.isChecked() if correction is None else correction
+            return ('corrected_' if on else '')+'fusion_initial'
         gvhmr=model=='gvhmr'
         return result_kind(gvhmr and self.htd_refine.isChecked(),gvhmr and self.footmr_refine.isChecked(),
             self.motion_correction.isChecked() if correction is None else correction,
@@ -1145,7 +1151,8 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,P
     def unavailable_result_note(self, kind):
         """Explain which selected variant has no committed preview yet."""
         result = {"initial":MOTION_TOOLS[self.model_choice.currentData()].label, "refined":"HTD",
-                  "footmr_initial":"FootMR", "footmr_refined":"HTD + FootMR"}[body_result(kind)]
+                  "footmr_initial":"FootMR", "footmr_refined":"HTD + FootMR",
+                  "fusion_initial":"Fusion"}[body_result(kind)]
         if has_handflow(kind):result += " + HandFlow"
         if has_handflow(kind) and not result_is_current(self.project,base_result(kind)):
             return 'No current HandFlow preview. Run Reconstruct 3D to infer finger motion.'
@@ -1296,6 +1303,10 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,P
         self.htd_refine.blockSignals(True)
         self.htd_refine.setChecked(htd)
         self.htd_refine.blockSignals(False)
+        if self.model_choice.currentData()=='exmr':
+            self.fusion_capture.blockSignals(True)
+            self.fusion_capture.setChecked(base_result(kind)=='fusion_initial')
+            self.fusion_capture.blockSignals(False)
         self.footmr_refine.blockSignals(True)
         self.footmr_refine.setChecked(foot)
         self.footmr_refine.blockSignals(False)
@@ -3900,6 +3911,7 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,P
             self.status.setText(self.flow_limit())
             return
         if self.soma_active():return self.run_soma()
+        if self.fusion_active():return self.run_fusion()
         tool = MOTION_TOOLS[self.model_choice.currentData()]
         if tool.key=='mamma':return self.run_mamma()
         if tool.key=='prompthmr':return self.run_prompthmr()
@@ -4597,6 +4609,8 @@ class MainWindow(FlowBodyWorkspace,FirstPersonWorkspace,PreviewExportWorkspace,P
         self._stream_timer.stop()
         self.close_stream()
         self.pear_stop_scan()
+        if self.fusion_process is not None:
+            self.cancel_fusion();return
         if self.character_process is not None:
             self.cancel_character();return
         if self.current_stage=='save_project' and getattr(self,'_project_save_request',None):

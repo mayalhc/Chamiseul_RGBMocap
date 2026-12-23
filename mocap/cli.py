@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from contextlib import nullcontext
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -74,6 +75,16 @@ def parser():
         rec.add_argument(option, action=argparse.BooleanOptionalAction)
     camera_refinement_flag(rec, 'Save the background camera refinement preference (FlowHMR / ExMR).')
     correction_flags(rec)
+
+    fusion = commands.add_parser('fusion', help='Fusion capture: ExMR, FlowHMR and GVHMR combined.')
+    fusion.add_argument('video', type=Path)
+    fusion.add_argument('--project', type=Path, help='Destination or existing workspace for this video.')
+    fusion.add_argument('--start', type=float)
+    fusion.add_argument('--end', type=float)
+    fusion.add_argument('--face', action=argparse.BooleanOptionalAction, default=True)
+    fusion.add_argument('--correction', action=argparse.BooleanOptionalAction)
+    fusion.add_argument('--json', action='store_true', help='Print one JSON result to stdout.')
+    fusion.add_argument('--dry-run', action='store_true', help='Inspect the plan without writing files.')
 
     correct = commands.add_parser('correct', help='Update the selected take correction.')
     correct.add_argument('project', type=Path)
@@ -168,7 +179,9 @@ def main(argv=None):
                      or args.command == 'pear' and args.list_devices
                      or args.command == 'contacts' and args.action == 'list')
         mutates = not read_only and not getattr(args, 'dry_run', False)
-        with app_lock(ROOT) if mutates else nullcontext():
+        # The desktop app already holds the lock when it starts a fusion run.
+        held = os.environ.get('RGB_MOCAP_HELD_LOCK') == '1' and args.command == 'fusion'
+        with app_lock(ROOT) if mutates and not held else nullcontext():
             verify(ROOT)
             from .runtime_registry import activate
             activate(ROOT, 'gui')

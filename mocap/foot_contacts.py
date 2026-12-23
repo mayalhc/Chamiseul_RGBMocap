@@ -7,6 +7,7 @@ from .option_tracks import OPTION_TRACKS
 
 BASES=('initial','refined','footmr_initial','footmr_refined')
 BASES=(*BASES,*('handflow_'+name for name in BASES))
+BASES=(*BASES,'fusion_initial')
 FOOT_COLORS=('#56b6a7','#c78f5f')
 BODY_COLORS=('#ff625f','#bf2528')
 BODY_TRACKS=(
