@@ -2015,9 +2015,10 @@ HandFlow and FootMR), then merges them into one take:
 | Travel | Median of the models' frame-to-frame velocities, after turning them into ExMR's world |
 | Face | MediaPipe face capture, when **Track Face** is checked |
 
-A model that is not installed or fails is left out; at least one besides ExMR is needed. One person
-and 30 fps only. It takes about as long as the three reconstructions together and needs the same
+A model that is not installed or fails is left out; at least one besides ExMR is needed. After
+**Find person**, every checked person is fused one after another on their own tracked crop. 30 fps
+only. It takes about as long as the three reconstructions together, per person, and needs the same
 memory as the largest one. The ExMR result is kept: uncheck **Fusion Capture** to see it. A better
 result than a single model is not guaranteed, so compare both on your footage.
 
-Command line: `RGBMoCapCLI.cmd fusion VIDEO [--project FOLDER] [--start S] [--end S] [--no-face]`
+Command line: `RGBMoCapCLI.cmd fusion VIDEO [--project FOLDER] [--start S] [--end S] [--person ID] [--no-face]`

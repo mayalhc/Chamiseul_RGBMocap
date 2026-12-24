@@ -81,6 +81,7 @@ def parser():
     fusion.add_argument('--project', type=Path, help='Destination or existing workspace for this video.')
     fusion.add_argument('--start', type=float)
     fusion.add_argument('--end', type=float)
+    fusion.add_argument('--person', type=int, action='append', help='Found person ID; default: every checked person.')
     fusion.add_argument('--face', action=argparse.BooleanOptionalAction, default=True)
     fusion.add_argument('--correction', action=argparse.BooleanOptionalAction)
     fusion.add_argument('--json', action='store_true', help='Print one JSON result to stdout.')

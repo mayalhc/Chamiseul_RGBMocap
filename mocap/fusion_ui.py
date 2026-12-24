@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, QProcessEnvironment
+from PySide6.QtWidgets import QMessageBox
 
 from .paths import ROOT
 
@@ -25,11 +26,11 @@ class FusionWorkspace:
         if self.info is None or not self.video_readable:
             self.status.setText('Wait for the video preview to finish opening.')
             return
-        if self.people_state is not None and len(self.people_state.get('people', [])) > 1:
-            self.status.setText('Fusion Capture handles one person. Open the video without Find person.')
+        if self.people_state is not None and not any(p.get('checked') for p in self.people_state.get('people', [])):
+            self.fusion_notice('Check at least one person in the People list.')
             return
         if self.motion_fps.currentData() != 'default' or self.selected_interpolation():
-            self.status.setText('Fusion Capture uses 30 fps motion without interpolation.')
+            self.fusion_notice('Fusion Capture uses 30 fps motion without interpolation.')
             return
         first, end = self.processing_range()
         arguments = ['-I', '-X', 'utf8', '-u', '-B', str(ROOT / 'cli_boot.py'), 'fusion',
@@ -57,6 +58,11 @@ class FusionWorkspace:
         self.status.setText('Fusion Capture: starting...')
         self.update_readiness()
         process.start(str(Path(sys.executable).with_name('python.exe')), arguments)
+
+    def fusion_notice(self, text):
+        # The status line alone is easy to miss after pressing Reconstruct 3D.
+        self.status.setText(text)
+        QMessageBox.warning(self, 'Fusion Capture', text)
 
     def fusion_standard_output(self):
         self._fusion_output += bytes(self.fusion_process.readAllStandardOutput())
@@ -102,10 +108,13 @@ class FusionWorkspace:
         if self._fusion_cancelled:
             self.status.setText('Fusion Capture cancelled.')
         elif code or not result.get('ok'):
-            self.status.setText('Fusion Capture failed: ' + result.get('error', 'see the log.'))
+            self.fusion_notice('Fusion Capture failed: ' + result.get('error', 'see the log.'))
         else:
             self.load_project(Path(result['project']))
             self.set_active_result(result['result'])
-            skipped = ''.join(f' {name} left out.' for name in result.get('skipped', {}))
+            self.fusion_capture.setChecked(True)
+            for name, why in result.get('skipped', {}).items():
+                self.log.append(f'Fusion: {name} left out: {why}')
+            skipped = ''.join(f' {name} left out (see the log).' for name in result.get('skipped', {}))
             self.status.setText('Fusion Capture done: ' + ' + '.join(result['models']) + '.' + skipped)
         self.update_readiness()
